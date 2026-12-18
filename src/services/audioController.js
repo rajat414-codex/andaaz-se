@@ -1,0 +1,912 @@
+/**
+ * Broadcast-Clear Audio & Real-Time Lip-Sync Controller (`src/services/audioController.js`).
+ * - Primary (.mp3 / S3 / Sarvam WAV): Web Audio API processing chain
+ *   (90Hz high-pass filter → 2.95kHz vocal presence boost → soft DynamicsCompressor → AnalyserNode fftSize 256)
+ *   driving tight 60fps 6-viseme lip-sync from real speech frequencies (300Hz–3kHz).
+ * - Fallback (`speechSynthesis`): Natural female Indian Hindi voice scoring, rate 0.94 / pitch 1.02 / volume 1.0,
+ *   clause splitting at sentence/comma boundaries with 150–230ms breathing pauses, `onboundary` word events +
+ *   Hindi/Hinglish vowel/consonant viseme cadence, measurement-emphasis detection, and 9.5s Chrome keep-alive.
+ * - Optional ultra-subtle muteable Web Audio kitchen UI chime for step completions & Check My Pan verdicts.
+ */
+
+const delay = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+const MEASUREMENT_TOKEN_RE =
+  /(\d|ml|litre|liter|gram|grams|kg|चम्मच|बड़े|छोटे|चुटकी|कटोरी|कप|गिलास|बोतल|chamach|katori|cup|glass|bottle|pinch|tsp|tbsp)/i;
+
+export function scoreIndianWomanVoice(v) {
+  const lang = (v.lang || '').toLowerCase();
+  const name = (v.name || '').toLowerCase();
+
+  if (lang.startsWith('hi')) {
+    if (/swara/.test(name)) return 125;
+    if (/google हिन्दी|google hindi/.test(name)) return 120;
+    if (/heera|kalpana|lekha|aditi|kajal|ananya|natural|neural|female/.test(name)) return 112;
+    if (/madhur|hemant|prabhat|male/.test(name)) return 55;
+    return 98;
+  }
+
+  if (lang === 'en-in') {
+    if (/neerja/.test(name)) return 108;
+    if (/heera|veena|natural|neural|female/.test(name)) return 82;
+    if (/rishi|prabhat|male/.test(name)) return 40;
+    return 60;
+  }
+
+  if (/female|zira|samantha|aria|jenny|hazel|susan|google/.test(name)) return 22;
+  return 6;
+}
+
+export function pickBestIndianWomanVoice(voices, preferredURI) {
+  if (!voices || !voices.length) return null;
+  if (preferredURI) {
+    const exact = voices.find((v) => v.voiceURI === preferredURI);
+    if (exact) return exact;
+  }
+  const sorted = [...voices].sort((a, b) => scoreIndianWomanVoice(b) - scoreIndianWomanVoice(a));
+  return sorted[0] || null;
+}
+
+function splitIntoNaturalClauses(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return [];
+
+  // Split at sentence enders first so we preserve natural 230ms breath after sentences
+  const sentenceParts = raw
+    .split(/(?<=[।!?\.—])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const clauses = [];
+  for (const part of sentenceParts) {
+    if (part.length <= 92) {
+      clauses.push({ text: part, pauseMs: 220 });
+    } else {
+      const subParts = part
+        .split(/(?<=[,;:])\s+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      subParts.forEach((sub, idx) => {
+        clauses.push({
+          text: sub,
+          pauseMs: idx === subParts.length - 1 ? 220 : 155,
+        });
+      });
+    }
+  }
+  return clauses.length ? clauses : [{ text: raw, pauseMs: 180 }];
+}
+
+/**
+ * Extracts a realistic syllable viseme sequence from a spoken Hindi/Hinglish word.
+ */
+function wordToVisemeSequence(word) {
+  const clean = String(word || '')
+    .toLowerCase()
+    .replace(/[.,।!?'"():;\-–—]/g, '');
+  if (!clean) return ['rest'];
+
+  const seq = [];
+  const chars = [...clean];
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    const next = chars[i + 1] || '';
+
+    // Bilabial consonants press lips gently together (m, p, b, bh)
+    if (/[mpbमपबभ]/.test(ch)) {
+      seq.push('closed_mbp');
+      continue;
+    }
+
+    // Rounded vowels (o, u, oo, au)
+    if (/[ouऊउओऔूुोौ]/.test(ch)) {
+      seq.push('round_oo');
+      continue;
+    }
+
+    // Wide vowels (ee, e, i, ai)
+    if (/[ieईइएऐीिेै]/.test(ch)) {
+      seq.push('wide_ee');
+      continue;
+    }
+
+    // Open vowels (aa, a)
+    if (/[aआअा]/.test(ch)) {
+      seq.push(next === 'a' || ch === 'आ' || ch === 'ा' ? 'open_ah' : 'slight');
+      continue;
+    }
+
+    if (i === 0 || i % 3 === 0) {
+      seq.push('slight');
+    }
+  }
+
+  // Deduplicate adjacent identical visemes so mouth flows cleanly
+  const compact = [];
+  for (const v of seq) {
+    if (compact[compact.length - 1] !== v) compact.push(v);
+  }
+  return compact.length ? compact.slice(0, 6) : ['slight', 'open_ah'];
+}
+
+function extractWordAt(text, charIndex) {
+  if (!text) return '';
+  const start = Math.max(0, Math.min(text.length - 1, charIndex || 0));
+  let left = start;
+  while (left > 0 && !/\s/.test(text[left - 1])) left--;
+  let right = start;
+  while (right < text.length && !/\s/.test(text[right])) right++;
+  return text.slice(left, right);
+}
+
+class AndaazAudioController {
+  constructor() {
+    this.sessionId = 0;
+    this.audioEl = null;
+    this.audioCtx = null;
+    this.analyser = null;
+    this.rafId = null;
+    this.keepAliveId = null;
+    this.cachedVoices = [];
+    this.unlocked = false;
+    this.muted = false;
+    this.sfxMuted = false;
+    this.usingAudioEl = false;
+    this.usingSpeech = false;
+    this.timelineStart = 0;
+    this.timelineDuration = 8000;
+    this.listeners = new Set();
+
+    // Real-time lip-sync state for both MP3 frequency analysis & speechSynthesis word cues
+    this.currentViseme = 'rest';
+    this.currentAmplitude = 0;
+    this.currentEmphasize = false;
+    this.visemeHoldUntil = 0;
+    this.activeWordSeq = ['rest'];
+    this.activeWordStart = 0;
+    this.activeWordDurMs = 280;
+    this.speechPauseGap = false;
+    this.inSpeechSilence = false;
+
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      const load = () => {
+        const list = window.speechSynthesis.getVoices();
+        if (list.length > 0) {
+          this.cachedVoices = [...list].sort(
+            (a, b) => scoreIndianWomanVoice(b) - scoreIndianWomanVoice(a)
+          );
+          this.listeners.forEach((cb) => cb(this.cachedVoices));
+        }
+      };
+      load();
+      window.speechSynthesis.addEventListener?.('voiceschanged', load);
+    }
+  }
+
+  subscribeVoices(cb) {
+    this.listeners.add(cb);
+    if (this.cachedVoices.length > 0) cb(this.cachedVoices);
+    return () => this.listeners.delete(cb);
+  }
+
+  async ensureVoicesLoaded() {
+    if (this.cachedVoices.length > 0) return this.cachedVoices;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+
+    const now = window.speechSynthesis.getVoices();
+    if (now.length > 0) {
+      this.cachedVoices = [...now].sort(
+        (a, b) => scoreIndianWomanVoice(b) - scoreIndianWomanVoice(a)
+      );
+      return this.cachedVoices;
+    }
+
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        const list = window.speechSynthesis.getVoices();
+        this.cachedVoices = [...list].sort(
+          (a, b) => scoreIndianWomanVoice(b) - scoreIndianWomanVoice(a)
+        );
+        resolve(this.cachedVoices);
+      };
+      window.speechSynthesis.addEventListener?.('voiceschanged', finish, { once: true });
+      window.setTimeout(finish, 800);
+    });
+  }
+
+  ensureAudioContext() {
+    if (typeof window === 'undefined') return null;
+    if (!this.audioCtx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (Ctx) this.audioCtx = new Ctx();
+    }
+    if (this.audioCtx && this.audioCtx.state === 'suspended') {
+      void this.audioCtx.resume();
+    }
+    return this.audioCtx;
+  }
+
+  /**
+   * Unlocks Web Audio, HTML5 Audio, and speechSynthesis synchronously on the first user click.
+   */
+  unlock() {
+    if (typeof window === 'undefined') return;
+    this.ensureAudioContext();
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.resume();
+      if (!this.unlocked) {
+        try {
+          const primer = new SpeechSynthesisUtterance(' ');
+          primer.volume = 0;
+          primer.rate = 2;
+          window.speechSynthesis.speak(primer);
+        } catch {
+          // Ignore primer failure
+        }
+      }
+    }
+    this.unlocked = true;
+  }
+
+  setSfxMuted(muted) {
+    this.sfxMuted = Boolean(muted);
+  }
+
+  /**
+   * Ultra-subtle, warm ceramic/bell UI chime for step completions & Check My Pan verdicts.
+   */
+  playKitchenChime(kind = 'step_done') {
+    if (this.muted || this.sfxMuted || typeof window === 'undefined') return;
+    try {
+      const ctx = this.ensureAudioContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      const playTone = (freq, startOffset, duration, peakGain) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + startOffset);
+        gain.gain.setValueAtTime(0.0001, now + startOffset);
+        gain.gain.exponentialRampToValueAtTime(peakGain, now + startOffset + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + startOffset);
+        osc.stop(now + startOffset + duration + 0.02);
+      };
+
+      if (kind === 'verdict_ready') {
+        playTone(659.25, 0, 0.24, 0.045); // E5
+        playTone(880, 0.08, 0.36, 0.05); // A5
+      } else if (kind === 'verdict_wait') {
+        playTone(440, 0, 0.2, 0.036); // gentle A4 tap
+      } else if (kind === 'dish_ready') {
+        playTone(523.25, 0, 0.28, 0.045); // C5
+        playTone(659.25, 0.1, 0.3, 0.045); // E5
+        playTone(783.99, 0.21, 0.48, 0.05); // G5
+      } else {
+        playTone(587.33, 0, 0.18, 0.03); // warm soft D5 step chime
+        playTone(783.99, 0.07, 0.28, 0.028); // G5
+      }
+    } catch {
+      // Never break UX on chime failure
+    }
+  }
+
+  clearTimers() {
+    if (this.rafId !== null) {
+      window.cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.keepAliveId !== null) {
+      window.clearInterval(this.keepAliveId);
+      this.keepAliveId = null;
+    }
+  }
+
+  resetLipSync() {
+    this.currentViseme = 'rest';
+    this.currentAmplitude = 0;
+    this.currentEmphasize = false;
+    this.activeWordSeq = ['rest'];
+    this.speechPauseGap = false;
+    this.inSpeechSilence = false;
+  }
+
+  stop() {
+    this.sessionId += 1;
+    this.clearTimers();
+    this.resetLipSync();
+    if (this.audioEl) {
+      this.audioEl.pause();
+      try {
+        this.audioEl.currentTime = 0;
+      } catch {
+        // Ignore reset error
+      }
+      this.audioEl.src = '';
+      this.audioEl = null;
+    }
+    this.analyser = null;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    this.usingAudioEl = false;
+    this.usingSpeech = false;
+  }
+
+  setMuted(muted) {
+    this.muted = muted;
+    if (this.audioEl) this.audioEl.muted = muted;
+    if (muted) {
+      this.resetLipSync();
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    }
+  }
+
+  /**
+   * Maps Web Audio speech spectrum (300Hz–3kHz) into smooth, realistic viseme states.
+   */
+  sampleAnalyserLipSync(nowMs) {
+    if (!this.analyser || this.muted) {
+      this.currentAmplitude = 0;
+      this.currentViseme = 'rest';
+      return { amplitude: 0, viseme: 'rest' };
+    }
+
+    const freqLen = this.analyser.frequencyBinCount; // 128 bins for fftSize=256
+    const bins = new Uint8Array(freqLen);
+    this.analyser.getByteFrequencyData(bins);
+
+    const sampleRate = this.audioCtx?.sampleRate || 48000;
+    const binHz = sampleRate / (freqLen * 2);
+
+    let lowSum = 0;
+    let lowCount = 0;
+    let midSum = 0;
+    let midCount = 0;
+    let highSum = 0;
+    let highCount = 0;
+
+    for (let i = 1; i < freqLen; i++) {
+      const hz = i * binHz;
+      const val = bins[i] / 255;
+      if (hz >= 220 && hz < 680) {
+        lowSum += val;
+        lowCount++;
+      } else if (hz >= 680 && hz < 1850) {
+        midSum += val;
+        midCount++;
+      } else if (hz >= 1850 && hz <= 3400) {
+        highSum += val;
+        highCount++;
+      }
+    }
+
+    const low = lowCount ? lowSum / lowCount : 0;
+    const mid = midCount ? midSum / midCount : 0;
+    const high = highCount ? highSum / highCount : 0;
+
+    // Weighted RMS amplitude focused cleanly on human voice range (300Hz–3kHz)
+    const rms = Math.min(1, (low * 0.34 + mid * 0.44 + high * 0.22) * 1.9);
+    const total = Math.max(0.001, low + mid + high);
+    const highRatio = high / total;
+    const lowMidRatio = (low + mid * 0.65) / total;
+
+    let nextViseme = this.currentViseme;
+    if (rms < 0.065) {
+      nextViseme = 'rest';
+    } else if (nowMs >= this.visemeHoldUntil) {
+      if (rms < 0.14) {
+        nextViseme = this.currentViseme === 'open_ah' ? 'closed_mbp' : 'slight';
+      } else if (highRatio > 0.34) {
+        nextViseme = 'wide_ee';
+      } else if (lowMidRatio > 0.68 && rms < 0.42) {
+        nextViseme = 'round_oo';
+      } else if (rms > 0.34 || mid > 0.28) {
+        nextViseme = 'open_ah';
+      } else {
+        nextViseme = 'slight';
+      }
+      this.visemeHoldUntil = nowMs + 52;
+    }
+
+    this.currentAmplitude = rms;
+    this.currentViseme = nextViseme;
+    this.currentEmphasize = rms > 0.46;
+    return { amplitude: rms, viseme: nextViseme };
+  }
+
+  startWavePulse(activeSession, fallbackDurationMs, callbacks) {
+    this.clearTimers();
+    this.timelineStart = performance.now();
+    this.timelineDuration = Math.max(2500, fallbackDurationMs || 8000);
+
+    const emitFrame = (amp, viseme, emphasize) => {
+      callbacks.onAmplitude?.(amp);
+      callbacks.onViseme?.(viseme);
+      callbacks.onEmphasis?.(emphasize);
+    };
+
+    const tick = () => {
+      if (this.sessionId !== activeSession) return;
+      const nowMs = performance.now();
+
+      // Mode A: Real human MP3 / Sarvam WAV via Web Audio AnalyserNode
+      if (this.usingAudioEl && this.audioEl) {
+        const el = this.audioEl;
+        if (el.duration && Number.isFinite(el.duration)) {
+          callbacks.onProgress?.(Math.min(1, el.currentTime / el.duration));
+        }
+        if (!el.paused && !el.ended) {
+          if (this.analyser && !this.muted) {
+            const { amplitude, viseme } = this.sampleAnalyserLipSync(nowMs);
+            emitFrame(amplitude, viseme, this.currentEmphasize);
+          } else {
+            emitFrame(0, 'rest', false);
+          }
+          this.rafId = window.requestAnimationFrame(tick);
+        } else {
+          emitFrame(0, 'rest', false);
+        }
+        return;
+      }
+
+      // Mode B: speechSynthesis fallback driven by word boundary + syllable vowel cues
+      if (this.usingSpeech && !this.muted) {
+        if (this.speechPauseGap || this.inSpeechSilence) {
+          this.currentViseme = 'rest';
+          this.currentAmplitude = 0;
+          emitFrame(0, 'rest', false);
+        } else {
+          const wordElapsed = Math.max(0, nowMs - this.activeWordStart);
+          const ratio = Math.min(0.999, wordElapsed / Math.max(120, this.activeWordDurMs));
+          const seq = this.activeWordSeq;
+          const v = seq[Math.min(seq.length - 1, Math.floor(ratio * seq.length))] || 'slight';
+          const ampMap = {
+            rest: 0,
+            closed_mbp: 0.14,
+            slight: 0.42,
+            round_oo: 0.58,
+            wide_ee: 0.68,
+            open_ah: 0.88,
+          };
+          const pulse = 0.84 + 0.16 * Math.sin(nowMs * 0.028);
+          const amp = Math.min(1, (ampMap[v] || 0.35) * pulse);
+          this.currentViseme = v;
+          this.currentAmplitude = amp;
+          emitFrame(amp, v, this.currentEmphasize);
+        }
+        this.rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+
+      // Mode C: Silent timeline fallback (muted)
+      const elapsed = nowMs - this.timelineStart;
+      const ratio = Math.min(1, elapsed / this.timelineDuration);
+      callbacks.onProgress?.(ratio);
+      emitFrame(0, 'rest', false);
+      if (ratio >= 1) {
+        callbacks.onEnd?.();
+        return;
+      }
+      this.rafId = window.requestAnimationFrame(tick);
+    };
+
+    this.rafId = window.requestAnimationFrame(tick);
+  }
+
+  /**
+   * Routes HTML5 <audio> through a clean broadcast vocal chain:
+   * 90Hz high-pass → 2.95kHz presence boost → DynamicsCompressor → AnalyserNode (fftSize 256).
+   */
+  async playAudioElement(url, activeSession, callbacks, label) {
+    if (this.sessionId !== activeSession) return false;
+
+    const tryPlay = async (withCors) => {
+      const audio = new Audio();
+      if (withCors) audio.crossOrigin = 'anonymous';
+      audio.src = url;
+      audio.muted = this.muted;
+      audio.preload = 'auto';
+      this.audioEl = audio;
+      this.usingAudioEl = true;
+      this.usingSpeech = false;
+      this.analyser = null;
+
+      if (withCors) {
+        const ctx = this.ensureAudioContext();
+        if (ctx) {
+          try {
+            const src = ctx.createMediaElementSource(audio);
+
+            // 1. Cut low-end rumble / muddiness (~90Hz)
+            const highPass = ctx.createBiquadFilter();
+            highPass.type = 'highpass';
+            highPass.frequency.value = 90;
+            highPass.Q.value = 0.7;
+
+            // 2. Gentle vocal presence clarity boost (~2.95kHz)
+            const presence = ctx.createBiquadFilter();
+            presence.type = 'peaking';
+            presence.frequency.value = 2950;
+            presence.Q.value = 1.1;
+            presence.gain.value = 3.2;
+
+            // 3. Soft DynamicsCompressor for smooth even loudness
+            const comp = ctx.createDynamicsCompressor();
+            comp.threshold.value = -18;
+            comp.knee.value = 18;
+            comp.ratio.value = 3.5;
+            comp.attack.value = 0.008;
+            comp.release.value = 0.14;
+
+            // 4. AnalyserNode for crisp 60fps speech-band lip-sync
+            const analyser = ctx.createAnalyser();
+            analyser.fftSize = 256;
+            analyser.smoothingTimeConstant = 0.45;
+
+            src.connect(highPass);
+            highPass.connect(presence);
+            presence.connect(comp);
+            comp.connect(analyser);
+            analyser.connect(ctx.destination);
+            this.analyser = analyser;
+          } catch {
+            this.analyser = null;
+          }
+        }
+      }
+
+      audio.onended = () => {
+        if (this.sessionId !== activeSession) return;
+        this.clearTimers();
+        this.resetLipSync();
+        callbacks.onProgress?.(1);
+        callbacks.onAmplitude?.(0);
+        callbacks.onViseme?.('rest');
+        callbacks.onEmphasis?.(false);
+        callbacks.onEnd?.();
+      };
+
+      await audio.play();
+      if (this.sessionId !== activeSession) return false;
+      callbacks.onVoiceLabel?.(label);
+      callbacks.onBlocked?.(false);
+      callbacks.onStart?.();
+      this.startWavePulse(activeSession, 8000, callbacks);
+      return true;
+    };
+
+    try {
+      return await tryPlay(true);
+    } catch {
+      // Safe fallback without anonymous CORS header if a third-party bucket blocks CORS
+      try {
+        if (this.sessionId !== activeSession) return false;
+        return await tryPlay(false);
+      } catch {
+        this.usingAudioEl = false;
+        this.analyser = null;
+        callbacks.onBlocked?.(true);
+        return false;
+      }
+    }
+  }
+
+  async playScene({
+    audioUrl,
+    textDevanagari,
+    textHinglish,
+    fallbackDurationMs = 8000,
+    preferredVoiceURI,
+    speechRate = 0.94,
+    strictHumanOnly = false,
+    sarvamApiKey = '',
+    sarvamSpeaker = 'anushka',
+    onStart,
+    onProgress,
+    onAmplitude,
+    onViseme,
+    onEmphasis,
+    onVoiceLabel,
+    onBlocked,
+    onEnd,
+  }) {
+    this.stop();
+    const activeSession = this.sessionId;
+    const callbacks = {
+      onStart,
+      onProgress,
+      onAmplitude,
+      onViseme,
+      onEmphasis,
+      onVoiceLabel,
+      onBlocked,
+      onEnd,
+    };
+
+    // 1. Primary Mode: Real human .mp3 / .wav via broadcast Web Audio chain
+    if (audioUrl) {
+      const played = await this.playAudioElement(
+        audioUrl,
+        activeSession,
+        callbacks,
+        'Human Hindi Recording · Broadcast EQ'
+      );
+      if (played) return;
+    }
+
+    // 2. Optional Sarvam AI Bulbul v2 (native Indian Hindi female WAV through broadcast chain)
+    if (sarvamApiKey && sarvamApiKey.trim()) {
+      try {
+        const res = await fetch('https://api.sarvam.ai/text-to-speech', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'api-subscription-key': sarvamApiKey.trim(),
+          },
+          body: JSON.stringify({
+            inputs: [textDevanagari],
+            target_language_code: 'hi-IN',
+            speaker: sarvamSpeaker,
+            pitch: 0.02,
+            pace: speechRate,
+            loudness: 1.12,
+            speech_sample_rate: 22050,
+            enable_preprocessing: true,
+            model: 'bulbul:v2',
+          }),
+        });
+        if (res.ok && this.sessionId === activeSession) {
+          const data = await res.json();
+          if (data?.audios?.[0]) {
+            const ok = await this.playAudioElement(
+              `data:audio/wav;base64,${data.audios[0]}`,
+              activeSession,
+              callbacks,
+              `Sarvam AI · ${sarvamSpeaker}`
+            );
+            if (ok) return;
+          }
+        }
+      } catch {
+        // Fall through cleanly to tuned browser Hindi voice queue
+      }
+    }
+
+    if (strictHumanOnly) {
+      this.usingAudioEl = false;
+      this.usingSpeech = false;
+      onVoiceLabel?.('Human Track Ready (Drop MP3 / S3)');
+      onBlocked?.(false);
+      onStart?.();
+      this.startWavePulse(activeSession, fallbackDurationMs, callbacks);
+      return;
+    }
+
+    // 3. Smart Fallback Mode: speechSynthesis with 70ms post-cancel reset buffer
+    await delay(70);
+    if (this.sessionId !== activeSession) return;
+
+    const voices = await this.ensureVoicesLoaded();
+    if (this.sessionId !== activeSession) return;
+
+    const chosen = pickBestIndianWomanVoice(voices, preferredVoiceURI);
+
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window && chosen) {
+      const isHindi = chosen.lang.toLowerCase().startsWith('hi');
+      const script = isHindi ? textDevanagari : textHinglish || textDevanagari;
+      const clauses = splitIntoNaturalClauses(script);
+      const totalChars = Math.max(1, script.length);
+
+      this.usingAudioEl = false;
+      this.usingSpeech = true;
+      this.speechPauseGap = false;
+      this.inSpeechSilence = false;
+      onVoiceLabel?.(`${chosen.name} (${chosen.lang})`);
+      onBlocked?.(false);
+      onStart?.();
+      this.startWavePulse(activeSession, fallbackDurationMs, callbacks);
+
+      if (this.muted) {
+        this.usingSpeech = false;
+        return;
+      }
+
+      // Heartbeat keep-alive preventing Chrome ~15s long-utterance cutoff
+      this.keepAliveId = window.setInterval(() => {
+        if (!window.speechSynthesis.speaking) return;
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        } else {
+          window.speechSynthesis.pause();
+          window.speechSynthesis.resume();
+        }
+      }, 9500);
+
+      let completedChars = 0;
+      for (let i = 0; i < clauses.length; i++) {
+        if (this.sessionId !== activeSession || this.muted) break;
+        const { text: clause, pauseMs } = clauses[i];
+        onProgress?.(Math.min(0.96, completedChars / totalChars));
+
+        // Seed syllable cadence immediately in case remote voice omits onboundary
+        const words = clause.split(/\s+/).filter(Boolean);
+        let fallbackWordTimer = null;
+        let sawBoundary = false;
+
+        const primeWord = (word, approxMs = 310) => {
+          this.speechPauseGap = false;
+          this.activeWordSeq = wordToVisemeSequence(word);
+          this.activeWordStart = performance.now();
+          this.activeWordDurMs = approxMs;
+          this.currentEmphasize = MEASUREMENT_TOKEN_RE.test(word);
+        };
+
+        const spokenOk = await new Promise((resolve) => {
+          if (this.sessionId !== activeSession) {
+            resolve(true);
+            return;
+          }
+          const utter = new SpeechSynthesisUtterance(clause);
+          utter.voice = chosen;
+          utter.lang = isHindi ? 'hi-IN' : chosen.lang || 'en-IN';
+          utter.rate = speechRate || 0.94;
+          utter.pitch = 1.02;
+          utter.volume = 1.0;
+
+          if (words[0]) primeWord(words[0], 300);
+
+          // Smooth word-boundary driver synced to active Hindi/Hinglish word vowels/consonants
+          utter.onboundary = (ev) => {
+            if (this.sessionId !== activeSession) return;
+            sawBoundary = true;
+            if (fallbackWordTimer !== null) {
+              window.clearInterval(fallbackWordTimer);
+              fallbackWordTimer = null;
+            }
+            const word = extractWordAt(clause, ev.charIndex || 0);
+            const approxMs = Math.max(190, Math.min(540, word.length * 68));
+            primeWord(word, approxMs);
+          };
+
+          // Fallback syllable cadence timer if browser voice doesn't emit onboundary events
+          let wIdx = 1;
+          fallbackWordTimer = window.setInterval(() => {
+            if (sawBoundary || this.sessionId !== activeSession || this.inSpeechSilence) return;
+            if (wIdx < words.length) {
+              const w = words[wIdx++];
+              primeWord(w, Math.max(210, Math.min(460, w.length * 65)));
+            } else {
+              this.speechPauseGap = true;
+            }
+          }, 315);
+
+          utter.onpause = () => {
+            this.inSpeechSilence = true;
+            this.currentViseme = 'rest';
+            this.currentAmplitude = 0;
+          };
+          utter.onresume = () => {
+            this.inSpeechSilence = false;
+          };
+
+          let settled = false;
+          const finish = (ok) => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(guard);
+            if (fallbackWordTimer !== null) {
+              window.clearInterval(fallbackWordTimer);
+              fallbackWordTimer = null;
+            }
+            this.speechPauseGap = true;
+            this.currentEmphasize = false;
+            resolve(ok);
+          };
+
+          utter.onend = () => finish(true);
+          utter.onerror = (ev) => finish(ev?.error !== 'not-allowed');
+          const guard = window.setTimeout(
+            () => finish(true),
+            Math.max(4500, clause.length * 145 + 3200)
+          );
+
+          try {
+            window.speechSynthesis.resume();
+            window.speechSynthesis.speak(utter);
+          } catch {
+            finish(false);
+          }
+        });
+
+        if (!spokenOk) {
+          this.clearTimers();
+          this.usingSpeech = false;
+          this.resetLipSync();
+          onAmplitude?.(0);
+          onViseme?.('rest');
+          onEmphasis?.(false);
+          onBlocked?.(true);
+          return;
+        }
+
+        completedChars += clause.length;
+
+        // Natural 150–230ms breathing pause with closed rest smile between clauses
+        if (i < clauses.length - 1 && this.sessionId === activeSession && !this.muted) {
+          this.speechPauseGap = true;
+          this.currentViseme = 'rest';
+          onViseme?.('rest');
+          onAmplitude?.(0);
+          onEmphasis?.(false);
+          await delay(pauseMs);
+        }
+      }
+
+      if (this.sessionId !== activeSession) return;
+      if (this.muted) {
+        this.usingSpeech = false;
+        this.resetLipSync();
+        return;
+      }
+      this.clearTimers();
+      this.resetLipSync();
+      onProgress?.(1);
+      onAmplitude?.(0);
+      onViseme?.('rest');
+      onEmphasis?.(false);
+      onEnd?.();
+      return;
+    }
+
+    onVoiceLabel?.('Attach Human MP3 or Open in Edge/Chrome');
+    onBlocked?.(true);
+    this.usingAudioEl = false;
+    this.usingSpeech = false;
+    this.resetLipSync();
+    onStart?.();
+    this.startWavePulse(activeSession, fallbackDurationMs, callbacks);
+  }
+
+  pause() {
+    this.clearTimers();
+    this.inSpeechSilence = true;
+    this.currentViseme = 'rest';
+    this.currentAmplitude = 0;
+    this.currentEmphasize = false;
+    if (this.usingAudioEl && this.audioEl) {
+      this.audioEl.pause();
+    }
+    if (this.usingSpeech && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.pause();
+    }
+  }
+
+  resume(callbacks) {
+    const activeSession = this.sessionId;
+    this.inSpeechSilence = false;
+    if (this.usingAudioEl && this.audioEl) {
+      void this.audioEl.play();
+      this.startWavePulse(activeSession, this.timelineDuration, callbacks);
+      return true;
+    }
+    if (this.usingSpeech && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+        this.startWavePulse(activeSession, this.timelineDuration, callbacks);
+        return true;
+      }
+    }
+    return false;
+  }
+}
+
+export const audioController = new AndaazAudioController();

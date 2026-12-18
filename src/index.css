@@ -1,0 +1,113 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
+  --font-serif: "Fraunces", Georgia, serif;
+  --font-devanagari: "Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: #fbf6ee;
+    color: #241914;
+    overflow-x: hidden;
+  }
+}
+
+/* Appetizing slow Ken Burns hero pan & subtle rising steam shimmer */
+@keyframes kenBurnsSlow {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.075) translate3d(-0.8%, -0.6%, 0);
+  }
+  100% {
+    transform: scale(1.02) translate3d(0.6%, -0.3%, 0);
+  }
+}
+
+@keyframes steamShimmer {
+  0% {
+    transform: translateY(12px) scaleX(0.95);
+    opacity: 0;
+  }
+  45% {
+    opacity: 0.34;
+  }
+  100% {
+    transform: translateY(-54px) scaleX(1.12);
+    opacity: 0;
+  }
+}
+
+.animate-ken-burns {
+  animation: kenBurnsSlow 16s ease-in-out infinite alternate;
+}
+
+.animate-steam-shimmer {
+  animation: steamShimmer 4.6s ease-out infinite;
+}
+
+/* Warm daylight surface patterns and subtle animations */
+@keyframes gentleFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes cardSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+}
+
+@keyframes voiceWave {
+  0%, 100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.animate-card-in {
+  animation: cardSlideIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-gentle-float {
+  animation: gentleFloat 4.8s ease-in-out infinite;
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+}
+
+.font-hindi {
+  font-family: var(--font-devanagari);
+}
+
+/* Soft custom scrollbar for clean SaaS warmth */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #f5ede1;
+}
+::-webkit-scrollbar-thumb {
+  background: #d4bfa8;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #b99b7c;
+}

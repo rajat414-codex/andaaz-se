@@ -1,0 +1,1522 @@
+[
+  {
+    "id": "gajar-ka-halwa",
+    "cuisine": "Indian",
+    "name": "Gajar ka Halwa",
+    "hindiName": "गाजर का हलवा",
+    "tagline": "Winter Delhi red carrots slow-reduced in milk, desi ghee & green cardamom",
+    "prepTime": "30 mins",
+    "baseServings": 4,
+    "heroImageKey": "gajar-ka-halwa",
+    "imageSearchQuery": "gajar ka halwa indian carrot dessert bowl",
+    "sareeTheme": {
+      "base": "#D99E44",
+      "shade": "#B17927",
+      "border": "#8A2F26",
+      "blouse": "#4C3329"
+    },
+    "sourceType": "verified_seed",
+    "introVoice": {
+      "audioAssetKey": "gajar-ka-halwa/scene-1-intro.mp3",
+      "devanagari": "नमस्ते! आज हम बनाएंगे दानेदार गाजर का हलवा। बाईं तरफ़ हर सामान का सटीक ग्राम और ml नाप आपके चुने हुए बर्तन के हिसाब से देखिए, और दाईं तरफ़ अगर कोई चीज़ न हो तो उसके सही विकल्प तैयार हैं।",
+      "hinglish": "Namaste! Aaj hum banayenge danedar Gajar ka Halwa. Left side mein exact gram aur ml naap aapke bartan ke hisaab se dekhiye, aur right side mein culinary-safe Indian substitutes.",
+      "englishMeaning": "Welcome! Today we are making traditional Gajar ka Halwa with exact metric + Mera Bartan equivalents and authentic substitutes."
+    },
+    "ingredients": [
+      {
+        "id": "gajar",
+        "name": "Red Delhi Carrots (Grated)",
+        "hindiName": "कद्दूकस लाल गाजर",
+        "metricValue": 500,
+        "metricUnit": "g",
+        "densityGPerMl": 0.55,
+        "linkedStepId": "gh-step-1",
+        "imageKey": "ing-carrots",
+        "imageSearchQuery": "grated red carrots",
+        "alternatives": [
+          {
+            "id": "alt-orange-carrot",
+            "title": "Orange Carrots + Beetroot Slice",
+            "hindiTitle": "संतरी गाजर + चुकंदर टुकड़ा",
+            "metricValue": 500,
+            "metricUnit": "g",
+            "densityGPerMl": 0.55,
+            "stepAdaptation": "Add 20 g beetroot slices while simmering milk for deep ruby-red halwa color.",
+            "hindiAdaptation": "दूध पकाते वक्त 20 ग्राम चुकंदर डालें ताकि रंग लाल गाजर जैसा निखरे।",
+            "voiceDevanagari": "लाल गाजर न मिलें तो 500 ग्राम संतरी गाजर के साथ 20 ग्राम चुकंदर उबाल लें।",
+            "voiceHinglish": "Laal gajar na milein to 500 g orange carrots ke saath 20 g beetroot daalein.",
+            "imageKey": "ing-carrots",
+            "imageSearchQuery": "orange carrots fresh"
+          }
+        ]
+      },
+      {
+        "id": "milk",
+        "name": "Full-Cream Milk",
+        "hindiName": "फुल-क्रीम दूध",
+        "metricValue": 500,
+        "metricUnit": "ml",
+        "densityGPerMl": 1,
+        "linkedStepId": "gh-step-2",
+        "imageKey": "ing-milk",
+        "imageSearchQuery": "glass of fresh milk",
+        "alternatives": [
+          {
+            "id": "alt-milk-powder",
+            "title": "Whole Milk Powder + Water",
+            "hindiTitle": "मिल्क पाउडर + पानी",
+            "metricValue": 60,
+            "metricUnit": "g",
+            "densityGPerMl": 0.5,
+            "stepAdaptation": "Whisk into 400 ml warm water; cuts milk reduction time nearly in half with khoya richness.",
+            "hindiAdaptation": "400 ml गुनगुने पानी में घोलें — खोए जैसा गाढ़ा स्वाद जल्दी आता है।",
+            "voiceDevanagari": "दूध कम हो तो 60 ग्राम मिल्क पाउडर 400 ml पानी में घोलकर डालें।",
+            "voiceHinglish": "Doodh kam ho to 60 g milk powder 400 ml paani mein gholkar daalein.",
+            "imageKey": "ing-milk-powder",
+            "imageSearchQuery": "milk powder bowl"
+          }
+        ]
+      },
+      {
+        "id": "ghee",
+        "name": "Desi Ghee",
+        "hindiName": "देसी घी",
+        "metricValue": 45,
+        "metricUnit": "g",
+        "densityGPerMl": 0.91,
+        "linkedStepId": "gh-step-1",
+        "imageKey": "ing-ghee",
+        "imageSearchQuery": "desi ghee bowl",
+        "alternatives": [
+          {
+            "id": "alt-white-butter",
+            "title": "Unsalted White Butter",
+            "hindiTitle": "सफ़ेद बिना नमक मक्खन",
+            "metricValue": 45,
+            "metricUnit": "g",
+            "densityGPerMl": 0.91,
+            "stepAdaptation": "Roast carrots on low-medium flame so milk solids don't scorch.",
+            "hindiAdaptation": "धीमी-मध्यम आंच पर भूनें ताकि मक्खन जले नहीं।",
+            "voiceDevanagari": "घी नहीं है तो 45 ग्राम बिना नमक वाला सफ़ेद मक्खन इस्तेमाल करें।",
+            "voiceHinglish": "Ghee nahi hai to 45 g unsalted white butter use karein.",
+            "imageKey": "ing-ghee",
+            "imageSearchQuery": "unsalted butter bowl"
+          }
+        ]
+      },
+      {
+        "id": "sugar",
+        "name": "Granulated Sugar",
+        "hindiName": "चीनी",
+        "metricValue": 100,
+        "metricUnit": "g",
+        "densityGPerMl": 0.85,
+        "linkedStepId": "gh-step-3",
+        "imageKey": "ing-sugar",
+        "imageSearchQuery": "white sugar bowl",
+        "alternatives": [
+          {
+            "id": "alt-jaggery",
+            "title": "Grated Jaggery (Gud)",
+            "hindiTitle": "कद्दूकस गुड़",
+            "metricValue": 100,
+            "metricUnit": "g",
+            "densityGPerMl": 0.78,
+            "stepAdaptation": "Switch flame OFF after milk dries completely, then fold in gud so milk never curdles.",
+            "hindiAdaptation": "दूध पूरा सूखने के बाद गैस बंद करके गुड़ मिलाएं ताकि दूध फटे नहीं।",
+            "voiceDevanagari": "चीनी की जगह गैस बंद करने के बाद 100 ग्राम कद्दूकस गुड़ मिलाएं।",
+            "voiceHinglish": "Cheeni ki jagah gas band karne ke baad 100 g gud milayein.",
+            "imageKey": "ing-sugar",
+            "imageSearchQuery": "jaggery gud indian"
+          }
+        ]
+      },
+      {
+        "id": "cardamom",
+        "name": "Green Cardamom Powder",
+        "hindiName": "हरी इलायची पाउडर",
+        "metricValue": 3,
+        "metricUnit": "g",
+        "densityGPerMl": 0.55,
+        "linkedStepId": "gh-step-3",
+        "imageKey": "ing-cardamom",
+        "imageSearchQuery": "green cardamom pods",
+        "alternatives": [
+          {
+            "id": "alt-nutmeg",
+            "title": "Fresh Nutmeg Pinch (Jaiphal)",
+            "hindiTitle": "जायफल पाउडर",
+            "metricValue": 2,
+            "metricUnit": "g",
+            "densityGPerMl": 0.55,
+            "stepAdaptation": "Grate lightly right at the end for cozy winter aroma.",
+            "hindiAdaptation": "आखिर में हल्का कद्दूकस करें।",
+            "voiceDevanagari": "इलायची न हो तो चुटकी भर जायफल घिसकर डालें।",
+            "voiceHinglish": "Elaichi na ho to chutki bhar jaiphal daalein.",
+            "imageKey": "ing-cardamom",
+            "imageSearchQuery": "nutmeg spice"
+          }
+        ]
+      },
+      {
+        "id": "nuts",
+        "name": "Almonds & Cashews",
+        "hindiName": "काजू और बादाम",
+        "metricValue": 30,
+        "metricUnit": "g",
+        "densityGPerMl": 0.65,
+        "linkedStepId": "gh-step-4",
+        "imageKey": "ing-cashew",
+        "imageSearchQuery": "almonds and cashews bowl",
+        "alternatives": [
+          {
+            "id": "alt-raisins",
+            "title": "Roasted Peanuts / Raisins",
+            "hindiTitle": "किशमिश या भुनी मूंगफली",
+            "metricValue": 30,
+            "metricUnit": "g",
+            "densityGPerMl": 0.65,
+            "stepAdaptation": "Toss briefly in leftover ghee for warm crunch.",
+            "hindiAdaptation": "थोड़े घी में हल्का भूनकर डालें।",
+            "voiceDevanagari": "काजू-बादाम नहीं हैं तो किशमिश या हल्के भुने मखाने डाल सकते हैं।",
+            "voiceHinglish": "Kaju-badam nahi hain to kishmish ya makhana daalein.",
+            "imageKey": "ing-cashew",
+            "imageSearchQuery": "raisins dried fruit"
+          }
+        ]
+      }
+    ],
+    "steps": [
+      {
+        "id": "gh-step-1",
+        "stepNumber": 1,
+        "title": "Roast Carrots in Desi Ghee",
+        "hindiTitle": "घी में गाजर भूनना",
+        "action": "stir_simmer",
+        "ingredientIdsUsed": [
+          "ghee",
+          "gajar"
+        ],
+        "imageKey": "ing-carrots",
+        "parentIngredientKey": "ing-carrots",
+        "imageSearchQuery": "cooking grated carrots in pan ghee",
+        "beats": [
+          {
+            "atRatio": 0,
+            "action": "measure_two_spoons",
+            "gestureBadgeHi": "घी नापें",
+            "ingredientRefId": "ghee"
+          },
+          {
+            "atRatio": 0.45,
+            "action": "stir_simmer",
+            "gestureBadgeHi": "गाजर भूनें",
+            "ingredientRefId": "gajar"
+          }
+        ],
+        "visualCue": {
+          "label": "Glossy bright red-orange before milk goes in",
+          "hindiLabel": "दूध डालने से पहले गाजर चमकदार व नरम हो",
+          "checkpointText": "Raw carrot water evaporates and strands shrink by one-third with glossy ghee sheen.",
+          "kind": "roast_golden"
+        },
+        "panRubric": {
+          "moistureTarget": "dry",
+          "targetColorRgb": [
+            196,
+            86,
+            42
+          ],
+          "readyVerdict": "Ready! Carrots look glossy and dry—pour in {NEXT} now.",
+          "waitVerdict": "Wait 2–3 mins: moisture sheen is still visible in the kadhai.",
+          "readyHindi": "बिल्कुल तैयार! गाजर भुन गई है, अब दूध डालिए।",
+          "waitHindi": "2–3 मिनट रुकें — अभी कड़ाही में नमी दिख रही है।"
+        },
+        "voice": {
+          "audioAssetKey": "gajar-ka-halwa/scene-2-step-1.mp3",
+          "devanagari": "कड़ाही में देसी घी गरम कर कद्दूकस लाल गाजर को 5 मिनट मध्यम आंच पर भूनें जब तक नमी सूखकर गाजर चमकदार न दिखें।",
+          "hinglish": "Kadhaai mein desi ghee garam kar gajar ko 5 min bhoonein jab tak moisture sookhkar chamakdar na ho.",
+          "englishMeaning": "Sauté grated carrots in desi ghee for 5 minutes until raw moisture evaporates and they turn glossy."
+        },
+        "durationMs": 8000
+      },
+      {
+        "id": "gh-step-2",
+        "stepNumber": 2,
+        "title": "Slow Reduce in Full-Cream Milk",
+        "hindiTitle": "फुल-क्रीम दूध में धीमा पकाना",
+        "action": "pour_stream",
+        "ingredientIdsUsed": [
+          "milk"
+        ],
+        "imageKey": "gajar-ka-halwa",
+        "parentIngredientKey": "ing-milk",
+        "imageSearchQuery": "gajar ka halwa simmering in milk",
+        "beats": [
+          {
+            "atRatio": 0,
+            "action": "pour_stream",
+            "gestureBadgeHi": "दूध डालें",
+            "ingredientRefId": "milk"
+          },
+          {
+            "atRatio": 0.5,
+            "action": "stir_simmer",
+            "gestureBadgeHi": "गाढ़ा होने तक चलाएं"
+          }
+        ],
+        "visualCue": {
+          "label": "Milk condenses into soft white khoya specks",
+          "hindiLabel": "दूध सूखकर दानेदार खोया बने",
+          "checkpointText": "Liquid should completely absorb into carrots before adding sugar.",
+          "kind": "simmer_color"
+        },
+        "panRubric": {
+          "moistureTarget": "reduced",
+          "targetColorRgb": [
+            205,
+            112,
+            62
+          ],
+          "readyVerdict": "Ready! Milk has reduced into fine khoya specks—add {NEXT} now.",
+          "waitVerdict": "Wait 4–5 mins: liquid milk pool is still visible along edges.",
+          "readyHindi": "बढ़िया! दूध सूखकर दानेदार बन गया है, अब चीनी डालें।",
+          "waitHindi": "4–5 मिनट और चलाएं — अभी किनारों पर दूध दिख रहा है।"
+        },
+        "voice": {
+          "audioAssetKey": "gajar-ka-halwa/scene-2-step-2.mp3",
+          "devanagari": "अब पूरा फुल-क्रीम दूध डालें और चलाते हुए तब तक पकाएं जब तक सारा दूध सूखकर दानेदार खोया जैसा न दिखे।",
+          "hinglish": "Ab poora doodh daalein aur tab tak pakayein jab tak danedar khoya jaisa na ban jaye.",
+          "englishMeaning": "Pour in the full-cream milk and simmer while stirring until it condenses into fine khoya specks."
+        },
+        "durationMs": 8500
+      },
+      {
+        "id": "gh-step-3",
+        "stepNumber": 3,
+        "title": "Add Sugar & Green Cardamom",
+        "hindiTitle": "चीनी व इलायची पाउडर",
+        "action": "measure_half_spoon",
+        "ingredientIdsUsed": [
+          "sugar",
+          "cardamom"
+        ],
+        "imageKey": "ing-cardamom",
+        "parentIngredientKey": "ing-sugar",
+        "imageSearchQuery": "caramelized gajar ka halwa cardamom",
+        "beats": [
+          {
+            "atRatio": 0,
+            "action": "measure_cup",
+            "gestureBadgeHi": "चीनी मिलाएं",
+            "ingredientRefId": "sugar"
+          },
+          {
+            "atRatio": 0.5,
+            "action": "measure_half_spoon",
+            "gestureBadgeHi": "इलायची पाउडर",
+            "ingredientRefId": "cardamom"
+          }
+        ],
+        "visualCue": {
+          "label": "Sugar releases syrup then deepens to glossy ruby",
+          "hindiLabel": "चीनी की चाशनी सूखकर गहरी चमक लाए",
+          "checkpointText": "Halwa pulls cleanly away from pan edges with no runny syrup.",
+          "kind": "ribbon_drop"
+        },
+        "panRubric": {
+          "moistureTarget": "dry",
+          "targetColorRgb": [
+            182,
+            68,
+            36
+          ],
+          "readyVerdict": "Ready! Deep glossy ruby sheen—top with {NEXT} and serve warm.",
+          "waitVerdict": "Wait 2 mins: sugar syrup looks slightly runny around the spoon.",
+          "readyHindi": "परफ़ेक्ट! हलवा कड़ाही छोड़ रहा है, अब ड्राई-फ्रूट्स डालें।",
+          "waitHindi": "2 मिनट और भूनें — चीनी की हल्की नमी बाकी है।"
+        },
+        "voice": {
+          "audioAssetKey": "gajar-ka-halwa/scene-2-step-3.mp3",
+          "devanagari": "दूध सूखने पर चीनी और इलायची पाउडर डालें। 4 मिनट भूनें जब तक चाशनी सूखकर हलवा कड़ाही के किनारे न छोड़ दे।",
+          "hinglish": "Doodh sookhne par cheeni aur elaichi powder daalein aur 4 min bhoonein.",
+          "englishMeaning": "Add sugar and cardamom once milk dries; cook until syrup evaporates and halwa leaves the pan edges."
+        },
+        "durationMs": 8000
+      },
+      {
+        "id": "gh-step-4",
+        "stepNumber": 4,
+        "title": "Garnish with Roasted Nuts & Serve",
+        "hindiTitle": "भुने काजू-बादाम व परोसना",
+        "action": "taste_finish",
+        "ingredientIdsUsed": [
+          "nuts"
+        ],
+        "imageKey": "gajar-ka-halwa",
+        "parentIngredientKey": "ing-cashew",
+        "imageSearchQuery": "gajar ka halwa garnished almonds cashews",
+        "beats": [
+          {
+            "atRatio": 0,
+            "action": "taste_finish",
+            "gestureBadgeHi": "गरमागरम परोसें",
+            "ingredientRefId": "nuts"
+          }
+        ],
+        "visualCue": {
+          "label": "Rich danedar halwa glistening with roasted nuts",
+          "hindiLabel": "दानेदार हलवा और भुने काजू-बादाम",
+          "checkpointText": "Warm cardamom aroma and balanced richness—ready to plate.",
+          "kind": "roast_golden"
+        },
+        "panRubric": {
+          "moistureTarget": "golden",
+          "targetColorRgb": [
+            185,
+            72,
+            38
+          ],
+          "readyVerdict": "Ready to serve! Rich danedar Gajar ka Halwa looks spot on.",
+          "waitVerdict": "Give one quick 1-minute fold to dry remaining moisture.",
+          "readyHindi": "शानदार! शाही गाजर का हलवा परोसने के लिए तैयार है।",
+          "waitHindi": "1 मिनट तेज़ चला लें ताकि चमक आ जाए।"
+        },
+        "voice": {
+          "audioAssetKey": "gajar-ka-halwa/scene-2-step-4.mp3",
+          "devanagari": "आखिर में भुने काजू-बादाम ऊपर से डालें और गरमागरम सर्व करें — शाही गाजर का हलवा तैयार है!",
+          "hinglish": "Aakhir mein bhune kaju-badam daalein aur garmagaram serve karein!",
+          "englishMeaning": "Top with roasted almonds and cashews and serve steaming warm."
+        },
+        "durationMs": 7000
+      }
+    ],
+    "prepMinutes": 30
+  },
+  {
+    "id": "chole-bhature",
+    "cuisine": "Indian",
+    "name": "Chole Bhature",
+    "hindiName": "छोले भटूरे",
+    "tagline": "Dark Amritsari-style chole & puffy soft bhature with exact soaking and dough ratios",
+    "prepTime": "35 mins",
+    "baseServings": 4,
+    "heroImageKey": "chole-bhature",
+    "imageSearchQuery": "chole bhature punjabi dish",
+    "sareeTheme": {
+      "base": "#C96448",
+      "shade": "#9F4630",
+      "border": "#E8BE6E",
+      "blouse": "#48543F"
+    },
+    "sourceType": "verified_seed",
+    "introVoice": {
+      "audioAssetKey": "chole-bhature/scene-1-intro.mp3",
+      "devanagari": "नमस्ते! आज हम बनाएंगे पंजाबी ढाबा स्टाइल छोले भटूरे। बाईं तरफ़ भीगे चने, पानी, मैदा और दही का बिल्कुल सटीक नाप देखिए, और दाईं तरफ़ आंवला या चायपत्ती जैसे आसान विकल्प भी हैं!",
+      "hinglish": "Namaste! Aaj hum banayenge Punjabi dhaba style Chole Bhature. Left side mein exact quantities aur right side mein smart Indian substitutes dekhiye.",
+      "englishMeaning": "Welcome! Today we are cooking classic Punjabi Chole Bhature with exact metric + household measurements."
+    },
+    "ingredients": [
+      {
+        "id": "chickpeas",
+        "name": "Kabuli Chana (Dry Chickpeas)",
+        "hindiName": "काबुली चना",
+        "metricValue": 250,
+        "metricUnit": "g",
+        "densityGPerMl": 0.78,
+        "linkedStepId": "cb-step-1",
+        "imageKey": "ing-chickpeas",
+        "imageSearchQuery": "kabuli chana dry chickpeas bowl",
+        "alternatives": [
+          {
+            "id": "alt-canned-chana",
+            "title": "Pre-Boiled / Canned Chickpeas",
+            "hindiTitle": "उबले हुए काबुली चने",
+            "metricValue": 450,
+            "metricUnit": "g",
+            "densityGPerMl": 0.85,
+            "stepAdaptation": "Skip overnight soak and simmer directly in masala for 15 mins.",
+            "hindiAdaptation": "भिगोने की ज़रूरत नहीं — सीधे मसाले में 15 मिनट पकाएं।",
+            "voiceDevanagari": "सूखे चने नहीं भिगोए हैं? तो 450 ग्राम उबले चने लेकर सीधे मसाले में पका लें।",
+            "voiceHinglish": "Dry chana soak nahi hai? 450 g boiled chickpeas seedhe masala mein pakayein.",
+            "imageKey": "ing-chickpeas",
+            "imageSearchQuery": "cooked chickpeas bowl"
+          }
+        ]
+      },
+      {
+        "id": "soak-water",
+        "name": "Water (Boiling Chole)",
+        "hindiName": "पानी (उबालने हेतु)",
+        "metricValue": 1,
+        "metricUnit": "L",
+        "densityGPerMl": 1,
+        "linkedStepId": "cb-step-1",
+        "imageKey": "ing-tea",
+        "imageSearchQuery": "boiling chickpeas tea bag water",
+        "alternatives": [
+          {
+            "id": "alt-amla",
+            "title": "Dried Amla (Gooseberry)",
+            "hindiTitle": "सूखा आंवला",
+            "metricValue": 10,
+            "metricUnit": "g",
+            "densityGPerMl": 0.5,
+            "stepAdaptation": "Replaces black tea bag for classic dark tangy Amritsari chole color.",
+            "hindiAdaptation": "चायपत्ती की जगह सूखे आंवले से गहरे रंग के साथ हल्की खटास आती है।",
+            "voiceDevanagari": "चायपत्ती की पोटली नहीं है तो 10 ग्राम सूखा आंवला डालकर उबालें।",
+            "voiceHinglish": "Tea bag nahi hai to 10 g sookha amla daalkar ubaalein.",
+            "imageKey": "ing-tea",
+            "imageSearchQuery": "black tea leaves"
+          }
+        ]
+      },
+      {
+        "id": "onion-tomato",
+        "name": "Onions & Tomatoes (Pureed)",
+        "hindiName": "प्याज़ और टमाटर",
+        "metricValue": 300,
+        "metricUnit": "g",
+        "densityGPerMl": 0.85,
+        "linkedStepId": "cb-step-2",
+        "imageKey": "ing-onion",
+        "imageSearchQuery": "red onions and tomatoes",
+        "alternatives": [
+          {
+            "id": "alt-tomato-puree",
+            "title": "Packaged Tomato Puree + Ginger",
+            "hindiTitle": "टमाटर प्यूरी + अदरक",
+            "metricValue": 200,
+            "metricUnit": "ml",
+            "densityGPerMl": 1,
+            "stepAdaptation": "Reduce simmer time by 4 mins since puree is already concentrated.",
+            "hindiAdaptation": "प्यूरी पहले से गाढ़ी होती है, इसलिए 4 मिनट कम भूनें।",
+            "voiceDevanagari": "टमाटर कम हों तो 200 ml टमाटर प्यूरी ले लें।",
+            "voiceHinglish": "Tamatar kam hon to 200 ml tomato puree le lein.",
+            "imageKey": "ing-tomato",
+            "imageSearchQuery": "tomato puree bowl"
+          }
+        ]
+      },
+      {
+        "id": "maida",
+        "name": "All-Purpose Flour (Maida)",
+        "hindiName": "मैदा",
+        "metricValue": 300,
+        "metricUnit": "g",
+        "densityGPerMl": 0.55,
+        "linkedStepId": "cb-step-3",
+        "imageKey": "ing-flour",
+        "imageSearchQuery": "maida white flour bowl",
+        "alternatives": [
+          {
+            "id": "alt-atta-blend",
+            "title": "50:50 Wheat Atta + Maida",
+            "hindiTitle": "आधा गेहूं आटा + आधा मैदा",
+            "metricValue": 300,
+            "metricUnit": "g",
+            "densityGPerMl": 0.58,
+            "stepAdaptation": "Knead with 20 ml extra warm water so bhature still puff cleanly.",
+            "hindiAdaptation": "20 ml अतिरिक्त गुनगुना पानी डालकर नरम गूंथें।",
+            "voiceDevanagari": "हल्का बनाना चाहें तो 150 ग्राम आटा और 150 ग्राम मैदा मिलाकर गूंथें।",
+            "voiceHinglish": "Halka banana ho to 150 g atta aur 150 g maida mix karein.",
+            "imageKey": "ing-flour",
+            "imageSearchQuery": "whole wheat flour bowl"
+          }
+        ]
+      },
+      {
+        "id": "sooji",
+        "name": "Fine Semolina (Sooji)",
+        "hindiName": "बारीक सूजी",
+        "metricValue": 40,
+        "metricUnit": "g",
+        "densityGPerMl": 0.72,
+        "linkedStepId": "cb-step-3",
+        "imageKey": "ing-semolina",
+        "imageSearchQuery": "semolina sooji bowl",
+        "alternatives": [
+          {
+            "id": "alt-rice-flour",
+            "title": "Rice Flour (Chawal Atta)",
+            "hindiTitle": "चावल का आटा",
+            "metricValue": 30,
+            "metricUnit": "g",
+            "densityGPerMl": 0.65,
+            "stepAdaptation": "Keeps bhature crisp outside without staying oily.",
+            "hindiAdaptation": "भटूरे बाहर से हल्के कुरकुरे रहते हैं और कम तेल सोखते हैं।",
+            "voiceDevanagari": "सूजी न हो तो 30 ग्राम चावल का आटा मिला लें।",
+            "voiceHinglish": "Sooji na ho to 30 g rice flour mila lein.",
+            "imageKey": "ing-semolina",
+            "imageSearchQuery": "rice flour bowl"
+          }
+        ]
+      },
+      {
+        "id": "curd",
+        "name": "Fresh Curd (Dahi)",
+        "hindiName": "ताज़ा दही",
+        "metricValue": 120,
+        "metricUnit": "g",
+        "densityGPerMl": 1,
+        "linkedStepId": "cb-step-3",
+        "imageKey": "ing-yogurt",
+        "imageSearchQuery": "fresh dahi curd bowl",
+        "alternatives": [
+          {
+            "id": "alt-buttermilk",
+            "title": "Thick Buttermilk (Chaas)",
+            "hindiTitle": "गाढ़ी छाछ",
+            "metricValue": 120,
+            "metricUnit": "ml",
+            "densityGPerMl": 1,
+            "stepAdaptation": "Use directly for kneading dough; reduces extra water needed.",
+            "hindiAdaptation": "सीधे आटा गूंथने में इस्तेमाल करें।",
+            "voiceDevanagari": "दही खत्म हो तो 120 ml गाढ़ी छाछ से आटा गूंथ लें।",
+            "voiceHinglish": "Dahi khatam ho to 120 ml gaadhi chaas se dough lagayein.",
+            "imageKey": "ing-yogurt",
+            "imageSearchQuery": "buttermilk glass"
+          }
+        ]
+      }
+    ],
+    "steps": [
+      {
+        "id": "cb-step-1",
+        "stepNumber": 1,
+        "title": "Boil Chickpeas Until Butter-Soft",
+        "hindiTitle": "काबुली चने मक्खन जैसे नरम उबालना",
+        "action": "check_consistency",
+        "ingredientIdsUsed": [
+          "chickpeas",
+          "soak-water"
+        ],
+        "imageKey": "ing-chickpeas",
+        "parentIngredientKey": "ing-chickpeas",
+        "imageSearchQuery": "boiled chickpeas tender",
+        "beats": [
+          {
+            "atRatio": 0,
+            "action": "measure_cup",
+            "gestureBadgeHi": "चने व 1 L पानी",
+            "ingredientRefId": "chickpeas"
+          },
+          {
+            "atRatio": 0.5,
+            "action": "check_consistency",
+            "gestureBadgeHi": "उंगली से दबाकर चेक करें"
+          }
+        ],
+        "visualCue": {
+          "label": "Press one chana—mashes smoothly between fingers",
+          "hindiLabel": "एक चना दबाएं — बिना सख्ती के मसल जाए",
+          "checkpointText": "Dark amber tea/amla water tints chickpeas evenly without turning mushy.",
+          "kind": "knuckle_water"
+        },
+        "panRubric": {
+          "moistureTarget": "simmering",
+          "targetColorRgb": [
+            128,
+            86,
+            48
+          ],
+          "readyVerdict": "Ready! Chana looks deep amber & plump—prep {NEXT} masala now.",
+          "waitVerdict": "Wait 5–6 mins: chickpeas still look pale and slightly firm.",
+          "readyHindi": "बढ़िया! चने नरम और गहरे रंग के हो गए हैं।",
+          "waitHindi": "5 मिनट और उबालें — अभी चने हल्के दिख रहे हैं।"
+        },
+        "voice": {
+          "audioAssetKey": "chole-bhature/scene-2-step-1.mp3",
+          "devanagari": "भीगे काबुली चने को 1 लीटर पानी और चायपत्ती पोटली के साथ तब तक उबालें जब तक उंगली से दबाने पर मक्खन सा मसल न जाए।",
+          "hinglish": "Bheege chane ko 1 L paani aur tea bag ke saath ubaalein jab tak ungli se masal na jaye.",
+          "englishMeaning": "Pressure-cook soaked chickpeas in 1 L water with a tea bag until effortlessly mashable."
+        },
+        "durationMs": 8000
+      },
+      {
+        "id": "cb-step-2",
+        "stepNumber": 2,
+        "title": "Roast Onion-Tomato Masala Dark",
+        "hindiTitle": "प्याज़-टमाटर मसाला तेल छोड़ने तक भूनना",
+        "action": "stir_simmer",
+        "ingredientIdsUsed": [
+          "onion-tomato"
+        ],
+        "imageKey": "chana-masala",
+        "parentIngredientKey": "ing-onion",
+        "imageSearchQuery": "chana masala gravy cooking pan",
+        "beats": [
+          {
+            "atRatio": 0,
+            "action": "stir_simmer",
+            "gestureBadgeHi": "तेल छोड़ने तक भूनें",
+            "ingredientRefId": "onion-tomato"
+          }
+        ],
+        "visualCue": {
+          "label": "Oil glistens at edges of dark caramelized masala",
+          "hindiLabel": "मसाले के किनारों पर तेल साफ़ अलग दिखे",
+          "checkpointText": "Add boiled chole + 250 ml chana stock only after masala turns thick & shiny.",
+          "kind": "tadka_crackle"
+        },
+        "panRubric": {
+          "moistureTarget": "dry",
+          "targetColorRgb": [
+            146,
+            74,
+            38
+          ],
+          "readyVerdict": "Ready! Masala oil has separated—add boiled chole and {NEXT} stock.",
+          "waitVerdict": "Wait 3–4 mins: tomato moisture still looks wet and pale orange.",
+          "readyHindi": "बढ़िया! मसाले ने तेल छोड़ दिया है, अब उबले चने डालें।",
+          "waitHindi": "3–4 मिनट और भूनें — टमाटर की नमी अभी बाकी है।"
+        },
+        "voice": {
+          "audioAssetKey": "chole-bhature/scene-2-step-2.mp3",
+          "devanagari": "अब प्याज़-टमाटर और छोले मसाले को मध्यम आंच पर भूनें जब तक किनारों पर तेल न छूट जाए।",
+          "hinglish": "Pyaaz-tamatar aur chole masala bhoonein jab tak kinaaron par tel na dikhe.",
+          "englishMeaning": "Sauté onion-tomato masala until oil separates cleanly around the edges."
+        },
+        "durationMs": 8000
+      },
+      {
+        "id": "cb-step-3",
+        "stepNumber": 3,
+        "title": "Knead Soft Bhature Dough",
+        "hindiTitle": "नरम भटूरा आटा गूंथना",
+        "action": "measure_two_spoons",
+        "ingredientIdsUsed": [
+          "maida",
+          "sooji",
+          "curd"
+        ],
+        "imageKey": "ing-flour",
+        "parentIngredientKey": "ing-yogurt",
+        "imageSearchQuery": "soft white dough ball kneading",
+        "beats": [
+          {
+            "atRatio": 0,
+            "action": "measure_cup",
+            "gestureBadgeHi": "मैदा + सूजी + दही",
+            "ingredientRefId": "maida"
+          }
+        ],
+        "visualCue": {
+          "label": "Smooth elastic dough springs back softly when pressed",
+          "hindiLabel": "उंगली दबाएं तो आटा हल्का वापस उठे",
+          "checkpointText": "Cover with damp cloth and rest 45 mins before rolling.",
+          "kind": "ribbon_drop"
+        },
+        "panRubric": {
+          "moistureTarget": "creamy",
+          "targetColorRgb": [
+            228,
+            212,
+            184
+          ],
+          "readyVerdict": "Ready! Smooth elastic dough—rest 45 mins then fry hot.",
+          "waitVerdict": "Knead 2–3 mins more until dry flour streaks disappear.",
+          "readyHindi": "परफ़ेक्ट आटा! 45 मिनट ढककर रख दें।",
+          "waitHindi": "2 मिनट और मसलें ताकि आटा एकदम चिकना हो जाए।"
+        },
+        "voice": {
+          "audioAssetKey": "chole-bhature/scene-2-step-3.mp3",
+          "devanagari": "मैदा, बारीक सूजी और ताज़ा दही मिलाकर एकदम चिकना और लचीला आटा गूंथ लें और 45 मिनट ढककर रख दें।",
+          "hinglish": "Maida, sooji aur dahi milakar smooth elastic dough lagayein aur 45 min rest dein.",
+          "englishMeaning": "Combine maida, fine sooji, and curd into a smooth elastic dough and rest 45 minutes."
+        },
+        "durationMs": 7500
+      },
+      {
+        "id": "cb-step-4",
+        "stepNumber": 4,
+        "title": "Fry Puffy Bhature & Serve Hot",
+        "hindiTitle": "गरमागरम फूले भटूरे व परोसना",
+        "action": "taste_finish",
+        "ingredientIdsUsed": [
+          "maida"
+        ],
+        "imageKey": "chole-bhature",
+        "parentIngredientKey": "chole-bhature",
+        "imageSearchQuery": "puffed fried bhatura golden",
+        "beats": [
+          {
+            "atRatio": 0,
+            "action": "taste_finish",
+            "gestureBadgeHi": "गरम-गरम परोसें"
+          }
+        ],
+        "visualCue": {
+          "label": "Golden puffed balloon bhature beside dark glossy chole",
+          "hindiLabel": "सुनहरे फूले भटूरे और गाढ़े छोले",
+          "checkpointText": "Oil must be smoking hot so bhatura puffs in 10 seconds without soaking oil.",
+          "kind": "roast_golden"
+        },
+        "panRubric": {
+          "moistureTarget": "golden",
+          "targetColorRgb": [
+            212,
+            152,
+            74
+          ],
+          "readyVerdict": "Ready! Crisp golden puff—plate immediately with chole & sliced onions.",
+          "waitVerdict": "Let fry 15 seconds more for light golden crispness.",
+          "readyHindi": "वाह! एकदम फूले सुनहरे भटूरे तैयार हैं।",
+          "waitHindi": "15 सेकंड और सुनहरा होने दें।"
+        },
+        "voice": {
+          "audioAssetKey": "chole-bhature/scene-2-step-4.mp3",
+          "devanagari": "तेज़ गरम तेल में बेलकर भटूरे तलें — देखिए कैसे 10 सेकंड में गुब्बारे जैसे फूलते हैं! गरमागरम छोलों के साथ परोसें।",
+          "hinglish": "Tez garam tel mein bhature talein aur garmagaram chole ke saath serve karein!",
+          "englishMeaning": "Deep-fry rolled discs in smoking-hot oil until puffed and lightly golden; serve immediately with chole."
+        },
+        "durationMs": 7500
+      }
+    ],
+    "prepMinutes": 35
+  },
+  {
+    "id": "cold-coffee",
+    "cuisine": "International",
+    "name": "Cold Coffee",
+    "hindiName": "झागदार कोल्ड कॉफी",
+    "tagline": "Exact 500 ml chilled milk & espresso-grade caramel foam with zero guesswork",
+    "prepTime": "5 mins",
+    "baseServings": 2,
+    "heroImageKey": "cold-coffee",
+    "imageSearchQuery": "frothy iced cold coffee glass",
+    "sareeTheme": {
+      "base": "#EFE2CE",
+      "shade": "#D6C2A3",
+      "border": "#B8533B",
+      "blouse": "#7A3A2B"
+    },
+    "sourceType": "verified_seed",
+    "introVoice": {
+      "audioAssetKey": "cold-coffee/scene-1-intro.mp3",
+      "devanagari": "नमस्ते! आज हम बनाएंगे कैफ़े जैसी झागदार कोल्ड कॉफी। बाईं तरफ़ 500 ml दूध, कॉफी और चीनी का बिल्कुल सटीक नाप देखिए, और दाईं तरफ़ आसान विकल्प भी हैं!",
+      "hinglish": "Namaste! Aaj hum banayenge café-style cold coffee. Left side mein 500 ml milk, coffee aur cheeni ka exact naap dekhiye, aur right side mein smart alternatives!",
+      "englishMeaning": "Welcome! Today we are making frothy café-style cold coffee with exact metric + household vessel calibration."
+    },
+    "ingredients": [
+      {
+        "id": "coffee-powder",
+        "name": "Instant Coffee Powder",
+        "hindiName": "इंस्टेंट कॉफी पाउडर",
+        "metricValue": 10,
+        "metricUnit": "g",
+        "densityGPerMl": 0.4,
+        "linkedStepId": "cc-step-1",
+        "imageKey": "ing-coffee",
+        "imageSearchQuery": "instant coffee powder spoon",
+        "alternatives": [
+          {
+            "id": "alt-decoction",
+            "title": "South Indian Filter Decoction",
+            "hindiTitle": "फ़िल्टर कॉफी डिकॉक्शन",
+            "metricValue": 60,
+            "metricUnit": "ml",
+            "densityGPerMl": 1,
+            "stepAdaptation": "Skip warm water splash and whisk sugar directly into warm decoction.",
+            "hindiAdaptation": "अलग से गुनगुना पानी छोड़ें, सीधे डिकॉक्शन में चीनी फेंटें।",
+            "voiceDevanagari": "इंस्टेंट कॉफी नहीं है तो 60 ml फ़िल्टर कॉफी डिकॉक्शन ले लें।",
+            "voiceHinglish": "Instant coffee nahi hai to 60 ml filter coffee decoction le lein.",
+            "imageKey": "ing-coffee",
+            "imageSearchQuery": "espresso coffee decoction"
+          },
+          {
+            "id": "alt-cocoa",
+            "title": "Unsweetened Cocoa Powder",
+            "hindiTitle": "कोको पाउडर",
+            "metricValue": 12,
+            "metricUnit": "g",
+            "densityGPerMl": 0.5,
+            "stepAdaptation": "Creates a thick Iced Mocha Shake with the exact same whisking method.",
+            "hindiAdaptation": "बिल्कुल वैसे ही फेंटकर बढ़िया आइस मोका बनाएं।",
+            "voiceDevanagari": "कॉफी की जगह 12 ग्राम कोको पाउडर डालकर चॉकलेट मोका बना सकते हैं।",
+            "voiceHinglish": "Coffee ki jagah 12 g cocoa powder daalkar iced mocha banayein.",
+            "imageKey": "ing-cocoa",
+            "imageSearchQuery": "cocoa powder bowl"
+          }
+        ]
+      },
+      {
+        "id": "sugar",
+        "name": "Granulated Sugar",
+        "hindiName": "चीनी",
+        "metricValue": 30,
+        "metricUnit": "g",
+        "densityGPerMl": 0.85,
+        "linkedStepId": "cc-step-1",
+        "imageKey": "ing-sugar",
+        "imageSearchQuery": "granulated sugar spoon",
+        "alternatives": [
+          {
+            "id": "alt-jaggery",
+            "title": "Jaggery Powder (Gud)",
+            "hindiTitle": "गुड़ पाउडर",
+            "metricValue": 30,
+            "metricUnit": "g",
+            "densityGPerMl": 0.78,
+            "stepAdaptation": "Whisk slightly longer in warm water splash for caramel aroma.",
+            "hindiAdaptation": "गुनगुने पानी में थोड़ा ज़्यादा फेंटें ताकि कैरामेल स्वाद आए।",
+            "voiceDevanagari": "चीनी नहीं डालनी तो 30 ग्राम गुड़ पाउडर डालें।",
+            "voiceHinglish": "Cheeni nahi daalni to 30 g gud powder daalein.",
+            "imageKey": "ing-sugar",
+            "imageSearchQuery": "jaggery powder"
+          }
+        ]
+      },
+      {
+        "id": "warm-water",
+        "name": "Warm Water",
+        "hindiName": "गुनगुना पानी",
+        "metricValue": 20,
+        "metricUnit": "ml",
+        "densityGPerMl": 1,
+        "linkedStepId": "cc-step-2",
+        "imageKey": "ing-milk",
+        "imageSearchQuery": "warm water glass splash",
+        "alternatives": [
+          {
+            "id": "alt-jar-shake",
+            "title": "Tight-Lid Jar Shake (No Whisk)",
+            "hindiTitle": "ढक्कन वाली शीशी में हिलाएं",
+            "metricValue": 20,
+            "metricUnit": "ml",
+            "densityGPerMl": 1,
+            "stepAdaptation": "Shake coffee, sugar & 20 ml warm water in a clean jam jar for 30s.",
+            "hindiAdaptation": "साफ़ जैम शीशी में 30 सेकंड हिलाएं — तुरंत झाग बनेगा।",
+            "voiceDevanagari": "फ़्रॉदर नहीं है तो शीशी में बंद कर 30 सेकंड तेज़ हिलाएं।",
+            "voiceHinglish": "Frother nahi hai to jar mein 30 second shake karein.",
+            "imageKey": "ing-coffee",
+            "imageSearchQuery": "iced coffee foam jar"
+          }
+        ]
+      },
+      {
+        "id": "chilled-milk",
+        "name": "Chilled Full-Cream Milk",
+        "hindiName": "ठंडा फुल-क्रीम दूध",
+        "metricValue": 500,
+        "metricUnit": "ml",
+        "densityGPerMl": 1,
+        "linkedStepId": "cc-step-3",
+        "imageKey": "ing-milk",
+        "imageSearchQuery": "glass of chilled milk",
+        "alternatives": [
+          {
+            "id": "alt-milk-powder",
+            "title": "Milk Powder + Chilled Water",
+            "hindiTitle": "मिल्क पाउडर + ठंडा पानी",
+            "metricValue": 45,
+            "metricUnit": "g",
+            "densityGPerMl": 0.5,
+            "stepAdaptation": "Dissolve in 500 ml chilled water and halve sugar since milk powder is sweet.",
+            "hindiAdaptation": "500 ml ठंडे पानी में घोलें और चीनी आधी रखें।",
+            "voiceDevanagari": "दूध खत्म हो तो 45 ग्राम मिल्क पाउडर 500 ml ठंडे पानी में घोल लें।",
+            "voiceHinglish": "Doodh na ho to 45 g milk powder 500 ml thande paani mein ghol lein.",
+            "imageKey": "ing-milk",
+            "imageSearchQuery": "milk powder water"
+          }
+        ]
+      },
+      {
+        "id": "ice-cubes",
+        "name": "Ice Cubes",
+        "hindiName": "बर्फ़ के टुकड़े",
+        "metricValue": 6,
+        "metricUnit": "count",
+        "countUnit": "ice cubes",
+        "linkedStepId": "cc-step-3",
+        "imageKey": "ing-ice",
+        "imageSearchQuery": "clear ice cubes bowl",
+        "alternatives": [
+          {
+            "id": "alt-freezer-milk",
+            "title": "Freezer-Chilled Milk (Zero Ice)",
+            "hindiTitle": "फ्रीज़र में ठंडा दूध",
+            "metricValue": 500,
+            "metricUnit": "ml",
+            "densityGPerMl": 1,
+            "stepAdaptation": "Chill milk 15 mins in freezer for rich, undiluted cold coffee.",
+            "hindiAdaptation": "15 मिनट फ्रीज़र में रखकर डालें — कॉफी पतली नहीं होगी।",
+            "voiceDevanagari": "बर्फ़ न हो तो 500 ml दूध को 15 मिनट फ्रीज़र में ठंडा कर लें।",
+            "voiceHinglish": "Baraf na ho to 500 ml doodh 15 min freezer mein rakh dein.",
+            "imageKey": "ing-milk",
+            "imageSearchQuery": "cold milk bottle"
+          }
+        ]
+      }
+    ],
+    "steps": [
+      {
+        "id": "cc-step-1",
+        "stepNumber": 1,
+        "title": "Combine Coffee, Sugar & Warm Water",
+        "hindiTitle": "कॉफी, चीनी व गुनगुना पानी मिलाना",
+        "action": "measure_two_spoons",
+        "ingredientIdsUsed": [
+          "coffee-powder",
+          "sugar",
+          "warm-water"
+        ],
+        "imageKey": "ing-coffee",
+        "parentIngredientKey": "ing-coffee",
+        "imageSearchQuery": "whipped coffee paste spoon",
+        "beats": [
+          {
+            "atRatio": 0,
+            "action": "measure_two_spoons",
+            "gestureBadgeHi": "कॉफी व चीनी नापें",
+            "ingredientRefId": "coffee-powder"
+          },
+          {
+            "atRatio": 0.55,
+            "action": "measure_one_spoon",
+            "gestureBadgeHi": "थोड़ा गुनगुना पानी",
+            "ingredientRefId": "warm-water"
+          }
+        ],
+        "visualCue": {
+          "label": "Thick dark glossy coffee paste—never watery",
+          "hindiLabel": "गाढ़ा गहरा कॉफी पेस्ट, ज़्यादा पानी नहीं",
+          "checkpointText": "Only enough warm water to dissolve sugar crystals smoothly.",
+          "kind": "foam_thickness"
+        },
+        "panRubric": {
+          "moistureTarget": "frothy",
+          "targetColorRgb": [
+            168,
+            118,
+            72
+          ],
+          "readyVerdict": "Ready! Thick dark coffee paste—start brisk frothing now.",
+          "waitVerdict": "Add a pinch less water or whisk 20 seconds more to dissolve sugar.",
+          "readyHindi": "बढ़िया! अब तेज़ फेंटना शुरू करें।",
+          "waitHindi": "20 सेकंड और मिलाएं ताकि चीनी घुल जाए।"
+        },
+        "voice": {
+          "audioAssetKey": "cold-coffee/scene-2-step-1.mp3",
+          "devanagari": "इंस्टेंट कॉफी, चीनी और बिल्कुल नापा हुआ गुनगुना पानी मिलाकर गाढ़ा पेस्ट तैयार करें।",
+          "hinglish": "Instant coffee, cheeni aur naapa hua gunguna paani milakar paste taiyaar karein.",
+          "englishMeaning": "Combine instant coffee, sugar, and warm water into a glossy thick paste."
+        },
+        "durationMs": 7500
+      },
+      {
+        "id": "cc-step-2",
+        "stepNumber": 2,
+        "title": "Froth Until Pale Caramel Cream",
+        "hindiTitle": "हल्का कैरामेल झाग बनने तक फेंटना",
+        "action": "froth_whisk",
+        "ingredientIdsUsed": [
+          "coffee-powder",
+          "warm-water"
+        ],
+        "imageKey": "cold-coffee",
+        "parentIngredientKey": "ing-coffee",
+        "imageSearchQuery": "dalgona whipped coffee foam caramel",
+        "beats": [
+          {
+            "atRatio": 0,
+            "action": "froth_whisk",
+            "gestureBadgeHi": "तेज़ फेंटें जब तक रंग हल्का हो"
+          }
+        ],
+        "visualCue": {
+          "label": "Dark brown turns pale caramel & holds soft peaks",
+          "hindiLabel": "गहरा रंग हल्के कैरामेल क्रीम जैसा हो जाए",
+          "checkpointText": "Foam clings cleanly to the spoon without dripping rapidly.",
+          "kind": "foam_thickness"
+        },
+        "panRubric": {
+          "moistureTarget": "frothy",
+          "targetColorRgb": [
+            202,
+            152,
+            102
+          ],
+          "readyVerdict": "Ready! Velvety caramel foam—add ice and {NEXT} chilled milk.",
+          "waitVerdict": "Keep whisking 30–40 seconds: base is still slightly dark and runny.",
+          "readyHindi": "परफ़ेक्ट झाग! अब बर्फ़ और ठंडा दूध डालें।",
+          "waitHindi": "30–40 सेकंड और फेंटें — रंग अभी हल्का होना बाकी है।"
+        },
+        "voice": {
+          "audioAssetKey": "cold-coffee/scene-2-step-2.mp3",
+          "devanagari": "कलाई को तेज़ घुमाकर तब तक फेंटें जब तक गहरा रंग बदलकर हल्का कैरामेल क्रीम न दिखने लगे।",
+          "hinglish": "Tez ghumakar phentein jab tak gehra rang halka caramel cream na ho jaye.",
+          "englishMeaning": "Whisk briskly until the dark paste transforms into thick pale caramel cream."
+        },
+        "durationMs": 7500
+      },
+      {
+        "id": "cc-step-3",
+        "stepNumber": 3,
+        "title": "Add Ice & Slow Milk Pour",
+        "hindiTitle": "बर्फ़ और ठंडे दूध की धीमी धार",
+        "action": "pour_stream",
+        "ingredientIdsUsed": [
+          "ice-cubes",
+          "chilled-milk"
+        ],
+        "imageKey": "ing-milk",
+        "parentIngredientKey": "ing-milk",
+        "imageSearchQuery": "pouring milk into iced coffee glass",
+        "beats": [
+          {
+            "atRatio": 0,
+            "action": "measure_cup",
+            "gestureBadgeHi": "ठंडा दूध नापें",
+            "ingredientRefId": "chilled-milk"
+          },
+          {
+            "atRatio": 0.4,
+            "action": "pour_stream",
+            "gestureBadgeHi": "किनारी से धीरे डालें"
+          }
+        ],
+        "visualCue": {
+          "label": "Pour slow down glass rim so thick foam floats on top",
+          "hindiLabel": "किनारी से धीरे डालें ताकि झाग ऊपर तैरे",
+          "checkpointText": "A crisp 2 cm caramel crown floats evenly above marbled chilled milk.",
+          "kind": "ice_layer"
+        },
+        "panRubric": {
+          "moistureTarget": "frothy",
+          "targetColorRgb": [
+            210,
+            178,
+            138
+          ],
+          "readyVerdict": "Ready! Beautiful layered cold coffee—dust cocoa and serve.",
+          "waitVerdict": "Pour a little slower along the glass wall to preserve top froth.",
+          "readyHindi": "लाजवाब लेयर्ड कोल्ड कॉफी तैयार है!",
+          "waitHindi": "किनारी के सहारे धीरे डालें ताकि झाग ऊपर रहे।"
+        },
+        "voice": {
+          "audioAssetKey": "cold-coffee/scene-2-step-3.mp3",
+          "devanagari": "बर्फ़ के टुकड़े डालकर फ्रिज वाला ठंडा दूध धीरे से किनारी के सहारे डालें — देखिए झाग कैसे ऊपर तैरता है!",
+          "hinglish": "Baraf daalkar thanda doodh kinaari ke sahaare dheere daalein!",
+          "englishMeaning": "Drop in ice cubes and pour chilled milk gently along the edge so the foam rises cleanly."
+        },
+        "durationMs": 8000
+      },
+      {
+        "id": "cc-step-4",
+        "stepNumber": 4,
+        "title": "Cocoa Dust & Serve Chilled",
+        "hindiTitle": "हल्की कोको डस्ट और चखकर देखें",
+        "action": "taste_finish",
+        "ingredientIdsUsed": [
+          "coffee-powder"
+        ],
+        "imageKey": "cold-coffee",
+        "parentIngredientKey": "ing-cocoa",
+        "imageSearchQuery": "iced coffee cocoa powder topping",
+        "beats": [
+          {
+            "atRatio": 0,
+            "action": "measure_pinch",
+            "gestureBadgeHi": "चुटकी भर कोको डस्ट"
+          },
+          {
+            "atRatio": 0.5,
+            "action": "taste_finish",
+            "gestureBadgeHi": "चखें और परोसें"
+          }
+        ],
+        "visualCue": {
+          "label": "Velvety top crown with subtle cocoa/coffee dust",
+          "hindiLabel": "ऊपर मखमली झाग और हल्की कोको डस्ट",
+          "checkpointText": "Balanced roast sweetness with zero bitter graininess at the bottom.",
+          "kind": "foam_thickness"
+        },
+        "panRubric": {
+          "moistureTarget": "frothy",
+          "targetColorRgb": [
+            196,
+            152,
+            114
+          ],
+          "readyVerdict": "Café-perfect cold coffee ready to enjoy!",
+          "waitVerdict": "Swirl the center gently once to blend coffee bottom into milk.",
+          "readyHindi": "कैफ़े जैसी कोल्ड कॉफी पीने के लिए तैयार है!",
+          "waitHindi": "बीच में हल्का घुमाएं ताकि नीचे कॉफी न रहे।"
+        },
+        "voice": {
+          "audioAssetKey": "cold-coffee/scene-2-step-4.mp3",
+          "devanagari": "ऊपर से हल्का कोको या कॉफी पाउडर छिड़कें और ठंडी-ठंडी सर्व करें।",
+          "hinglish": "Upar se halka cocoa chhidkein aur thandi serve karein!",
+          "englishMeaning": "Finish with a light dusting of cocoa or coffee powder and serve immediately."
+        },
+        "durationMs": 6500
+      }
+    ],
+    "prepMinutes": 5
+  },
+  {
+    "id": "moong-dal-khichdi",
+    "cuisine": "Indian",
+    "name": "Moong Dal Khichdi",
+    "hindiName": "मूंग दाल खिचड़ी",
+    "tagline": "Comforting yellow split moong dal & rice with exact water ratio and desi ghee tadka",
+    "prepTime": "18 mins",
+    "baseServings": 3,
+    "heroImageKey": "moong-dal-khichdi",
+    "imageSearchQuery": "moong dal khichdi ghee tadka bowl",
+    "sareeTheme": {
+      "base": "#B95448",
+      "shade": "#923C31",
+      "border": "#E8BE6E",
+      "blouse": "#463834"
+    },
+    "sourceType": "verified_seed",
+    "introVoice": {
+      "audioAssetKey": "khichdi/scene-1-intro.mp3",
+      "devanagari": "नमस्ते! आज हम बनाएंगे हल्की और मलाईदार मूंग दाल खिचड़ी। बाईं तरफ़ दाल-चावल, 1 लीटर पानी और देसी घी का सटीक नाप देखिए, और दाईं तरफ़ आसान विकल्प भी हैं!",
+      "hinglish": "Namaste! Aaj hum banayenge halki aur malaidaar moong dal khichdi. Left side mein exact gram aur litre naap dekhiye, aur right side mein smart alternatives!",
+      "englishMeaning": "Welcome! Today we are making comforting Moong Dal Khichdi with exact metric + household vessel quantities."
+    },
+    "ingredients": [
+      {
+        "id": "moong-dal",
+        "name": "Yellow Split Moong Dal",
+        "hindiName": "पीली मूंग दाल",
+        "metricValue": 100,
+        "metricUnit": "g",
+        "densityGPerMl": 0.85,
+        "linkedStepId": "kh-step-1",
+        "imageKey": "ing-moong-dal",
+        "imageSearchQuery": "yellow split moong dal bowl",
+        "alternatives": [
+          {
+            "id": "alt-masoor",
+            "title": "Red Masoor Dal",
+            "hindiTitle": "लाल मसूर दाल",
+            "metricValue": 100,
+            "metricUnit": "g",
+            "densityGPerMl": 0.85,
+            "stepAdaptation": "Softens in the exact same water and cooking time with a warm orange hue.",
+            "hindiAdaptation": "बिल्कुल उतने ही पानी और समय में उतनी ही नरम पकती है।",
+            "voiceDevanagari": "पीली मूंग दाल नहीं है तो 100 ग्राम लाल मसूर दाल इस्तेमाल करें।",
+            "voiceHinglish": "Peeli moong dal nahi hai to 100 g lal masoor dal lein.",
+            "imageKey": "ing-moong-dal",
+            "imageSearchQuery": "red masoor dal lentils"
+          }
+        ]
+      },
+      {
+        "id": "rice",
+        "name": "Short-Grain / Basmati Rice",
+        "hindiName": "चावल",
+        "metricValue": 100,
+        "metricUnit": "g",
+        "densityGPerMl": 0.85,
+        "linkedStepId": "kh-step-1",
+        "imageKey": "ing-rice",
+        "imageSearchQuery": "white basmati rice bowl",
+        "alternatives": [
+          {
+            "id": "alt-daliya",
+            "title": "Broken Wheat (Daliya)",
+            "hindiTitle": "दलिया",
+            "metricValue": 100,
+            "metricUnit": "g",
+            "densityGPerMl": 0.72,
+            "stepAdaptation": "Toast lightly 2 mins in ghee before simmering with the same water ratio.",
+            "hindiAdaptation": "हल्का घी में भूनकर उतने ही पानी में पकाएं।",
+            "voiceDevanagari": "चावल की जगह 100 ग्राम दलिया भी बहुत पौष्टिक विकल्प है।",
+            "voiceHinglish": "Chawal ki jagah 100 g daliya bhi badhiya banta hai.",
+            "imageKey": "ing-semolina",
+            "imageSearchQuery": "broken wheat daliya"
+          }
+        ]
+      },
+      {
+        "id": "water",
+        "name": "Drinking Water",
+        "hindiName": "पीने का पानी",
+        "metricValue": 1,
+        "metricUnit": "L",
+        "densityGPerMl": 1,
+        "linkedStepId": "kh-step-2",
+        "imageKey": "ing-milk",
+        "imageSearchQuery": "pouring clear water steel pot",
+        "alternatives": [
+          {
+            "id": "alt-warm-topup",
+            "title": "Extra Warm Water (For Porridge Style)",
+            "hindiTitle": "पतली खिचड़ी के लिए गरम पानी",
+            "metricValue": 250,
+            "metricUnit": "ml",
+            "densityGPerMl": 1,
+            "stepAdaptation": "Stir in hot (never cold) water after pressure releases to keep dal-rice unified.",
+            "hindiAdaptation": "आखिर में हमेशा गरम पानी डालें ताकि दाल-चावल अलग न हों।",
+            "voiceDevanagari": "ज़्यादा नरम खिचड़ी पसंद हो तो 250 ml गरम पानी मिलाकर घुमा दें।",
+            "voiceHinglish": "Naram khichdi pasand ho to 250 ml garam paani mila dein.",
+            "imageKey": "ing-rice",
+            "imageSearchQuery": "hot water kettle"
+          }
+        ]
+      },
+      {
+        "id": "turmeric-salt",
+        "name": "Turmeric Powder & Salt",
+        "hindiName": "हल्दी पाउडर व नमक",
+        "metricValue": 9,
+        "metricUnit": "g",
+        "densityGPerMl": 0.65,
+        "linkedStepId": "kh-step-2",
+        "imageKey": "moong-dal-khichdi",
+        "imageSearchQuery": "turmeric powder spoon",
+        "alternatives": [
+          {
+            "id": "alt-sendha",
+            "title": "Rock Salt (Sendha Namak)",
+            "hindiTitle": "सेंधा नमक",
+            "metricValue": 6,
+            "metricUnit": "g",
+            "densityGPerMl": 1.2,
+            "stepAdaptation": "Mild and gentle for light comforting meals.",
+            "hindiAdaptation": "पेट के लिए हल्का और शांत स्वाद।",
+            "voiceDevanagari": "सादा नमक की जगह सेंधा नमक इस्तेमाल करें।",
+            "voiceHinglish": "Saada namak ki jagah sendha namak le sakte hain.",
+            "imageKey": "ing-sugar",
+            "imageSearchQuery": "pink rock salt"
+          }
+        ]
+      },
+      {
+        "id": "desi-ghee",
+        "name": "Desi Ghee",
+        "hindiName": "देसी घी (तड़का)",
+        "metricValue": 30,
+        "metricUnit": "g",
+        "densityGPerMl": 0.91,
+        "linkedStepId": "kh-step-4",
+        "imageKey": "ing-ghee",
+        "imageSearchQuery": "golden desi ghee tadka",
+        "alternatives": [
+          {
+            "id": "alt-butter-oil",
+            "title": "Butter + Neutral Oil",
+            "hindiTitle": "मक्खन + थोड़ा तेल",
+            "metricValue": 30,
+            "metricUnit": "g",
+            "densityGPerMl": 0.91,
+            "stepAdaptation": "Use 25 g butter + 5 ml oil so milk solids never burn during cumin crackle.",
+            "hindiAdaptation": "थोड़ा तेल मिलाने से मक्खन जलता नहीं।",
+            "voiceDevanagari": "घी खत्म हो तो 25 ग्राम मक्खन और 5 ml तेल से तड़का लगाएं।",
+            "voiceHinglish": "Ghee khatam ho to 25 g makkhan + 5 ml tel se tadka lagayein.",
+            "imageKey": "ing-ghee",
+            "imageSearchQuery": "melted butter pan"
+          }
+        ]
+      }
+    ],
+    "steps": [
+      {
+        "id": "kh-step-1",
+        "stepNumber": 1,
+        "title": "Rinse Moong Dal & Rice",
+        "hindiTitle": "दाल-चावल दो बार धोना",
+        "action": "rinse_drain",
+        "ingredientIdsUsed": [
+          "moong-dal",
+          "rice"
+        ],
+        "imageKey": "ing-moong-dal",
+        "parentIngredientKey": "ing-moong-dal",
+        "imageSearchQuery": "washing moong dal and rice bowl",
+        "beats": [
+          {
+            "atRatio": 0,
+            "action": "measure_cup",
+            "gestureBadgeHi": "दाल व चावल नापें",
+            "ingredientRefId": "moong-dal"
+          },
+          {
+            "atRatio": 0.45,
+            "action": "rinse_drain",
+            "gestureBadgeHi": "दो बार हल्के हाथ से धोएं"
+          }
+        ],
+        "visualCue": {
+          "label": "Drain twice until cloudy starch turns light clear",
+          "hindiLabel": "पानी दूधिया से हल्का साफ दिखे",
+          "checkpointText": "Gentle swirling avoids breaking soaked moong grains.",
+          "kind": "rinse_clarity"
+        },
+        "panRubric": {
+          "moistureTarget": "simmering",
+          "targetColorRgb": [
+            214,
+            184,
+            118
+          ],
+          "readyVerdict": "Clean & rinsed! Transfer to cooker with {NEXT} water.",
+          "waitVerdict": "Rinse once more until murky white water clears.",
+          "readyHindi": "बढ़िया! अब पानी डालकर चढ़ाएं।",
+          "waitHindi": "एक बार और पानी बदलकर धो लें।"
+        },
+        "voice": {
+          "audioAssetKey": "khichdi/scene-2-step-1.mp3",
+          "devanagari": "पीली मूंग दाल और चावल को दो बार हल्के हाथ से धोएं जब तक पानी हल्का साफ़ न दिखे।",
+          "hinglish": "Moong dal aur chawal ko do baar halke haath se dho lein.",
+          "englishMeaning": "Rinse yellow moong dal and rice gently twice until starch water clears lightly."
+        },
+        "durationMs": 7500
+      },
+      {
+        "id": "kh-step-2",
+        "stepNumber": 2,
+        "title": "Simmer with Water, Haldi & Salt",
+        "hindiTitle": "पानी, हल्दी व नमक के साथ पकाना",
+        "action": "check_consistency",
+        "ingredientIdsUsed": [
+          "water",
+          "turmeric-salt"
+        ],
+        "imageKey": "ing-rice",
+        "parentIngredientKey": "ing-rice",
+        "imageSearchQuery": "yellow khichdi cooking pot turmeric",
+        "beats": [
+          {
+            "atRatio": 0,
+            "action": "check_consistency",
+            "gestureBadgeHi": "उंगली से पानी अंदाज़",
+            "ingredientRefId": "water"
+          },
+          {
+            "atRatio": 0.5,
+            "action": "measure_half_spoon",
+            "gestureBadgeHi": "हल्दी व नमक"
+          }
+        ],
+        "visualCue": {
+          "label": "Liquid sits 1 finger-knuckle above grains",
+          "hindiLabel": "दाल-चावल से उंगली के पहले पोर जितना ऊपर पानी",
+          "checkpointText": "Cook 3 whistles on medium flame for silky comfort porridge.",
+          "kind": "knuckle_water"
+        },
+        "panRubric": {
+          "moistureTarget": "simmering",
+          "targetColorRgb": [
+            224,
+            178,
+            72
+          ],
+          "readyVerdict": "Water level & golden turmeric look perfect—seal lid and cook!",
+          "waitVerdict": "Add a splash more water if grains sit exposed above liquid.",
+          "readyHindi": "बढ़िया! अब ढक्कन लगाकर 3 सीटी दें।",
+          "waitHindi": "थोड़ा पानी और डालें ताकि दाने डूबे रहें।"
+        },
+        "voice": {
+          "audioAssetKey": "khichdi/scene-2-step-2.mp3",
+          "devanagari": "कुकर या हांडी में पूरा पानी, हल्दी और नमक मिलाकर 3 सीटी आने तक नरम पका लें।",
+          "hinglish": "Water, haldi aur namak milakar 3 seeti tak naram paka lein.",
+          "englishMeaning": "Combine water, turmeric, and salt and cook for 3 whistles until silky soft."
+        },
+        "durationMs": 8000
+      },
+      {
+        "id": "kh-step-3",
+        "stepNumber": 3,
+        "title": "Stir to Creamy Ribbon Consistency",
+        "hindiTitle": "करछी से घोटना व टेक्सचर जांच",
+        "action": "stir_simmer",
+        "ingredientIdsUsed": [
+          "water"
+        ],
+        "imageKey": "moong-dal-khichdi",
+        "parentIngredientKey": "moong-dal-khichdi",
+        "imageSearchQuery": "creamy yellow moong dal khichdi spoon",
+        "beats": [
+          {
+            "atRatio": 0,
+            "action": "stir_simmer",
+            "gestureBadgeHi": "मलाईदार धार जांचें"
+          }
+        ],
+        "visualCue": {
+          "label": "Drops slowly off ladle as one unified ribbon",
+          "hindiLabel": "करछी से मलाई की तरह आराम से गिरे",
+          "checkpointText": "If too thick, stir in 100–250 ml hot water right now.",
+          "kind": "ribbon_drop"
+        },
+        "panRubric": {
+          "moistureTarget": "creamy",
+          "targetColorRgb": [
+            222,
+            174,
+            70
+          ],
+          "readyVerdict": "Creamy ribbon texture! Pour sizzling {NEXT} tadka over top.",
+          "waitVerdict": "Looks slightly dry—stir in warm water gently before tadka.",
+          "readyHindi": "परफ़ेक्ट मलाईदार खिचड़ी! अब तड़का लगाएं।",
+          "waitHindi": "थोड़ी गाढ़ी लग रही है — थोड़ा गरम पानी मिला लें।"
+        },
+        "voice": {
+          "audioAssetKey": "khichdi/scene-2-step-3.mp3",
+          "devanagari": "करछी से हल्का घोटकर देखें — जब मलाई जैसी धार में आराम से गिरे, तब तड़के की तैयारी करें।",
+          "hinglish": "Karchhi se halka ghot kar dekhein — malaidaar dhaar mein gire to tadka lagayein.",
+          "englishMeaning": "Mash gently with the ladle until it falls smoothly in a creamy unified ribbon."
+        },
+        "durationMs": 7500
+      },
+      {
+        "id": "kh-step-4",
+        "stepNumber": 4,
+        "title": "Sizzling Desi Ghee & Jeera Tadka",
+        "hindiTitle": "देसी घी, जीरा व हींग का तड़का",
+        "action": "tadka_temper",
+        "ingredientIdsUsed": [
+          "desi-ghee"
+        ],
+        "imageKey": "moong-dal-khichdi",
+        "parentIngredientKey": "ing-ghee",
+        "imageSearchQuery": "desi ghee cumin tadka khichdi",
+        "beats": [
+          {
+            "atRatio": 0,
+            "action": "measure_two_spoons",
+            "gestureBadgeHi": "घी नापें",
+            "ingredientRefId": "desi-ghee"
+          },
+          {
+            "atRatio": 0.55,
+            "action": "tadka_temper",
+            "gestureBadgeHi": "गरमागरम छौंक"
+          }
+        ],
+        "visualCue": {
+          "label": "Golden crackling cumin + hing bloom poured hot",
+          "hindiLabel": "सुनहरा तड़कता जीरा और हींग की खुशबू",
+          "checkpointText": "Pour directly onto steaming khichdi and cover 30 seconds for aroma.",
+          "kind": "tadka_crackle"
+        },
+        "panRubric": {
+          "moistureTarget": "golden",
+          "targetColorRgb": [
+            216,
+            165,
+            58
+          ],
+          "readyVerdict": "Golden aromatic tadka complete—serve steaming hot!",
+          "waitVerdict": "Let cumin seeds crackle golden before pouring off flame.",
+          "readyHindi": "शानदार! सुकून भरी खिचड़ी तैयार है।",
+          "waitHindi": "जीरा सुनहरा तड़कने तक रुकें।"
+        },
+        "voice": {
+          "audioAssetKey": "khichdi/scene-2-step-4.mp3",
+          "devanagari": "तड़का पैन में देसी घी गरम कर जीरा सुनहरा तड़काएं और गरमागरम खिचड़ी पर छौंक लगा दें!",
+          "hinglish": "Desi ghee mein jeera sunehra tadka kar khichdi par chhaunk laga dein!",
+          "englishMeaning": "Crackle cumin in hot desi ghee and pour sizzling directly onto the khichdi."
+        },
+        "durationMs": 8000
+      }
+    ],
+    "prepMinutes": 18
+  }
+]
