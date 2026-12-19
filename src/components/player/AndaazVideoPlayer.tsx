@@ -788,10 +788,10 @@ export const AndaazVideoPlayer: React.FC<AndaazVideoPlayerProps> = ({
       {/* CENTER STAGE SAFE ZONE (left: 29%, width: 42%, cleared above bottom subtitles) */}
       {!isIdle && !isDishComplete && (
         <div className="pointer-events-none absolute top-[48px] bottom-[104px] left-[29%] z-10 w-[42%] overflow-hidden">
-          {/* Upper Layer: Calm Illustrated Indian Host (Eye-Level 3/4 POV) */}
+          {/* Upper Layer: Calm Illustrated Indian Host (Eye-Level 3/4 POV — exact 55% split) */}
           <div
             className={`absolute inset-x-0 top-0 flex items-end justify-center transition-all duration-300 ease-out ${
-              isScene2 ? 'h-[58%]' : 'h-full'
+              isScene2 ? 'h-[55%]' : 'h-full'
             }`}
           >
             <HostCharacter
@@ -807,9 +807,9 @@ export const AndaazVideoPlayer: React.FC<AndaazVideoPlayerProps> = ({
             />
           </div>
 
-          {/* Lower Layer (Scene 2): 45° Elevated Hand-POV Vessel & Exact Quantity Action Engine */}
+          {/* Lower Layer (Scene 2): 45° Elevated Hand-POV Vessel & Exact Quantity Action Engine (exact 45% split) */}
           {isScene2 && stepActionSequence.length > 0 && (
-            <div className="absolute inset-x-0 bottom-0 h-[48%]">
+            <div className="absolute inset-x-0 bottom-0 h-[45%]">
               <DualPovCookingStage
                 actionSequence={stepActionSequence}
                 stepKey={`${recipe.id}:${currentStep.id}:${selectedVessel.id}:${servings}`}

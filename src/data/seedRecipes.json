@@ -238,7 +238,45 @@
           "hinglish": "Kadhaai mein desi ghee garam kar gajar ko 5 min bhoonein jab tak moisture sookhkar chamakdar na ho.",
           "englishMeaning": "Sauté grated carrots in desi ghee for 5 minutes until raw moisture evaporates and they turn glossy."
         },
-        "durationMs": 8000
+        "durationMs": 8000,
+        "actionSequence": [
+          {
+            "ingredientId": "ghee",
+            "ingredient": "Desi Ghee",
+            "imageKey": "ing-ghee",
+            "searchQuery": "desi ghee bowl",
+            "utensil": "bada_chamach",
+            "rawCount": 3,
+            "count": 3,
+            "unitLabel": "Bade Chamach",
+            "action": "scoop_and_pour",
+            "color": "#E8B647",
+            "vessel": "kadhai"
+          },
+          {
+            "ingredientId": "gajar",
+            "ingredient": "Red Delhi Carrots",
+            "imageKey": "ing-carrots",
+            "searchQuery": "grated red carrots",
+            "utensil": "katori",
+            "rawCount": 3,
+            "count": 3,
+            "unitLabel": "Katori",
+            "action": "scoop_and_pour",
+            "color": "#D84E24",
+            "vessel": "kadhai"
+          },
+          {
+            "ingredient": "Gajar ka Halwa",
+            "utensil": "ladle",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Stir Gently",
+            "action": "stir",
+            "color": "#D64D24",
+            "vessel": "kadhai"
+          }
+        ]
       },
       {
         "id": "gh-step-2",
@@ -289,7 +327,32 @@
           "hinglish": "Ab poora doodh daalein aur tab tak pakayein jab tak danedar khoya jaisa na ban jaye.",
           "englishMeaning": "Pour in the full-cream milk and simmer while stirring until it condenses into fine khoya specks."
         },
-        "durationMs": 8500
+        "durationMs": 8500,
+        "actionSequence": [
+          {
+            "ingredientId": "milk",
+            "ingredient": "Full-Cream Milk",
+            "imageKey": "ing-milk",
+            "searchQuery": "glass of fresh milk",
+            "utensil": "steel_glass",
+            "rawCount": 2,
+            "count": 2,
+            "unitLabel": "Steel Glass",
+            "action": "liquid_pour",
+            "color": "#FBF7EE",
+            "vessel": "kadhai"
+          },
+          {
+            "ingredient": "Gajar ka Halwa",
+            "utensil": "ladle",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Stir Gently",
+            "action": "stir",
+            "color": "#D64D24",
+            "vessel": "kadhai"
+          }
+        ]
       },
       {
         "id": "gh-step-3",
@@ -342,7 +405,45 @@
           "hinglish": "Doodh sookhne par cheeni aur elaichi powder daalein aur 4 min bhoonein.",
           "englishMeaning": "Add sugar and cardamom once milk dries; cook until syrup evaporates and halwa leaves the pan edges."
         },
-        "durationMs": 8000
+        "durationMs": 8000,
+        "actionSequence": [
+          {
+            "ingredientId": "sugar",
+            "ingredient": "Granulated Sugar",
+            "imageKey": "ing-sugar",
+            "searchQuery": "white sugar bowl",
+            "utensil": "bada_chamach",
+            "rawCount": 3,
+            "count": 3,
+            "unitLabel": "Bade Chamach",
+            "action": "scoop_and_pour",
+            "color": "#FAF6EE",
+            "vessel": "kadhai"
+          },
+          {
+            "ingredientId": "cardamom",
+            "ingredient": "Green Cardamom Powder",
+            "imageKey": "ing-cardamom",
+            "searchQuery": "green cardamom pods",
+            "utensil": "chhota_chamach",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Chhota Chamach",
+            "action": "sprinkle",
+            "color": "#7D9256",
+            "vessel": "kadhai"
+          },
+          {
+            "ingredient": "Gajar ka Halwa",
+            "utensil": "ladle",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Stir Gently",
+            "action": "stir",
+            "color": "#D64D24",
+            "vessel": "kadhai"
+          }
+        ]
       },
       {
         "id": "gh-step-4",
@@ -388,7 +489,32 @@
           "hinglish": "Aakhir mein bhune kaju-badam daalein aur garmagaram serve karein!",
           "englishMeaning": "Top with roasted almonds and cashews and serve steaming warm."
         },
-        "durationMs": 7000
+        "durationMs": 7000,
+        "actionSequence": [
+          {
+            "ingredientId": "nuts",
+            "ingredient": "Almonds & Cashews",
+            "imageKey": "ing-cashew",
+            "searchQuery": "almonds and cashews bowl",
+            "utensil": "chhota_chamach",
+            "rawCount": 3,
+            "count": 3,
+            "unitLabel": "Chhote Chamach",
+            "action": "sprinkle",
+            "color": "#DEC49A",
+            "vessel": "kadhai"
+          },
+          {
+            "ingredient": "Gajar ka Halwa",
+            "utensil": "ladle",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Stir Gently",
+            "action": "stir",
+            "color": "#D64D24",
+            "vessel": "kadhai"
+          }
+        ]
       }
     ],
     "prepMinutes": 30
@@ -631,7 +757,45 @@
           "hinglish": "Bheege chane ko 1 L paani aur tea bag ke saath ubaalein jab tak ungli se masal na jaye.",
           "englishMeaning": "Pressure-cook soaked chickpeas in 1 L water with a tea bag until effortlessly mashable."
         },
-        "durationMs": 8000
+        "durationMs": 8000,
+        "actionSequence": [
+          {
+            "ingredientId": "chickpeas",
+            "ingredient": "Kabuli Chana",
+            "imageKey": "ing-chickpeas",
+            "searchQuery": "kabuli chana dry chickpeas bowl",
+            "utensil": "katori",
+            "rawCount": 2,
+            "count": 2,
+            "unitLabel": "Katori",
+            "action": "scoop_and_pour",
+            "color": "#C48A3B",
+            "vessel": "kadhai"
+          },
+          {
+            "ingredientId": "soak-water",
+            "ingredient": "Water",
+            "imageKey": "ing-tea",
+            "searchQuery": "boiling chickpeas tea bag water",
+            "utensil": "bada_chamach",
+            "rawCount": 67,
+            "count": 4,
+            "unitLabel": "Bade Chamach",
+            "action": "scoop_and_pour",
+            "color": "#D9EDF5",
+            "vessel": "kadhai"
+          },
+          {
+            "ingredient": "Chole Bhature",
+            "utensil": "ladle",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Stir Gently",
+            "action": "stir",
+            "color": "#C47A3B",
+            "vessel": "kadhai"
+          }
+        ]
       },
       {
         "id": "cb-step-2",
@@ -677,7 +841,32 @@
           "hinglish": "Pyaaz-tamatar aur chole masala bhoonein jab tak kinaaron par tel na dikhe.",
           "englishMeaning": "Sauté onion-tomato masala until oil separates cleanly around the edges."
         },
-        "durationMs": 8000
+        "durationMs": 8000,
+        "actionSequence": [
+          {
+            "ingredientId": "onion-tomato",
+            "ingredient": "Onions & Tomatoes",
+            "imageKey": "ing-onion",
+            "searchQuery": "red onions and tomatoes",
+            "utensil": "katori",
+            "rawCount": 2,
+            "count": 2,
+            "unitLabel": "Katori",
+            "action": "scoop_and_pour",
+            "color": "#B65D72",
+            "vessel": "kadhai"
+          },
+          {
+            "ingredient": "Chole Bhature",
+            "utensil": "ladle",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Stir Gently",
+            "action": "stir",
+            "color": "#C47A3B",
+            "vessel": "kadhai"
+          }
+        ]
       },
       {
         "id": "cb-step-3",
@@ -725,7 +914,58 @@
           "hinglish": "Maida, sooji aur dahi milakar smooth elastic dough lagayein aur 45 min rest dein.",
           "englishMeaning": "Combine maida, fine sooji, and curd into a smooth elastic dough and rest 45 minutes."
         },
-        "durationMs": 7500
+        "durationMs": 7500,
+        "actionSequence": [
+          {
+            "ingredientId": "maida",
+            "ingredient": "All-Purpose Flour",
+            "imageKey": "ing-flour",
+            "searchQuery": "maida white flour bowl",
+            "utensil": "katori",
+            "rawCount": 2,
+            "count": 2,
+            "unitLabel": "Katori",
+            "action": "scoop_and_pour",
+            "color": "#FAF6EE",
+            "vessel": "kadhai"
+          },
+          {
+            "ingredientId": "sooji",
+            "ingredient": "Fine Semolina",
+            "imageKey": "ing-semolina",
+            "searchQuery": "semolina sooji bowl",
+            "utensil": "katori",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Katori",
+            "action": "scoop_and_pour",
+            "color": "#D9A76A",
+            "vessel": "kadhai"
+          },
+          {
+            "ingredientId": "curd",
+            "ingredient": "Fresh Curd",
+            "imageKey": "ing-yogurt",
+            "searchQuery": "fresh dahi curd bowl",
+            "utensil": "katori",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Katori",
+            "action": "scoop_and_pour",
+            "color": "#FBF7EE",
+            "vessel": "kadhai"
+          },
+          {
+            "ingredient": "Chole Bhature",
+            "utensil": "ladle",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Stir Gently",
+            "action": "stir",
+            "color": "#C47A3B",
+            "vessel": "kadhai"
+          }
+        ]
       },
       {
         "id": "cb-step-4",
@@ -770,7 +1010,32 @@
           "hinglish": "Tez garam tel mein bhature talein aur garmagaram chole ke saath serve karein!",
           "englishMeaning": "Deep-fry rolled discs in smoking-hot oil until puffed and lightly golden; serve immediately with chole."
         },
-        "durationMs": 7500
+        "durationMs": 7500,
+        "actionSequence": [
+          {
+            "ingredientId": "maida",
+            "ingredient": "All-Purpose Flour",
+            "imageKey": "ing-flour",
+            "searchQuery": "maida white flour bowl",
+            "utensil": "katori",
+            "rawCount": 2,
+            "count": 2,
+            "unitLabel": "Katori",
+            "action": "scoop_and_pour",
+            "color": "#FAF6EE",
+            "vessel": "kadhai"
+          },
+          {
+            "ingredient": "Chole Bhature",
+            "utensil": "ladle",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Stir Gently",
+            "action": "stir",
+            "color": "#C47A3B",
+            "vessel": "kadhai"
+          }
+        ]
       }
     ],
     "prepMinutes": 35
@@ -1002,7 +1267,58 @@
           "hinglish": "Instant coffee, cheeni aur naapa hua gunguna paani milakar paste taiyaar karein.",
           "englishMeaning": "Combine instant coffee, sugar, and warm water into a glossy thick paste."
         },
-        "durationMs": 7500
+        "durationMs": 7500,
+        "actionSequence": [
+          {
+            "ingredientId": "coffee-powder",
+            "ingredient": "Instant Coffee Powder",
+            "imageKey": "ing-coffee",
+            "searchQuery": "instant coffee powder spoon",
+            "utensil": "chhota_chamach",
+            "rawCount": 2,
+            "count": 2,
+            "unitLabel": "Chhote Chamach",
+            "action": "scoop_and_pour",
+            "color": "#4A2B18",
+            "vessel": "glass"
+          },
+          {
+            "ingredientId": "sugar",
+            "ingredient": "Granulated Sugar",
+            "imageKey": "ing-sugar",
+            "searchQuery": "granulated sugar spoon",
+            "utensil": "chhota_chamach",
+            "rawCount": 3,
+            "count": 3,
+            "unitLabel": "Chhote Chamach",
+            "action": "scoop_and_pour",
+            "color": "#FAF6EE",
+            "vessel": "glass"
+          },
+          {
+            "ingredientId": "warm-water",
+            "ingredient": "Warm Water",
+            "imageKey": "ing-milk",
+            "searchQuery": "warm water glass splash",
+            "utensil": "bada_chamach",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Bada Chamach",
+            "action": "scoop_and_pour",
+            "color": "#D9EDF5",
+            "vessel": "glass"
+          },
+          {
+            "ingredient": "Cold Coffee",
+            "utensil": "ladle",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Swirl & Blend",
+            "action": "stir",
+            "color": "#B78458",
+            "vessel": "glass"
+          }
+        ]
       },
       {
         "id": "cc-step-2",
@@ -1048,7 +1364,45 @@
           "hinglish": "Tez ghumakar phentein jab tak gehra rang halka caramel cream na ho jaye.",
           "englishMeaning": "Whisk briskly until the dark paste transforms into thick pale caramel cream."
         },
-        "durationMs": 7500
+        "durationMs": 7500,
+        "actionSequence": [
+          {
+            "ingredientId": "coffee-powder",
+            "ingredient": "Instant Coffee Powder",
+            "imageKey": "ing-coffee",
+            "searchQuery": "instant coffee powder spoon",
+            "utensil": "chhota_chamach",
+            "rawCount": 2,
+            "count": 2,
+            "unitLabel": "Chhote Chamach",
+            "action": "scoop_and_pour",
+            "color": "#4A2B18",
+            "vessel": "glass"
+          },
+          {
+            "ingredientId": "warm-water",
+            "ingredient": "Warm Water",
+            "imageKey": "ing-milk",
+            "searchQuery": "warm water glass splash",
+            "utensil": "bada_chamach",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Bada Chamach",
+            "action": "scoop_and_pour",
+            "color": "#D9EDF5",
+            "vessel": "glass"
+          },
+          {
+            "ingredient": "Cold Coffee",
+            "utensil": "ladle",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Swirl & Blend",
+            "action": "stir",
+            "color": "#B78458",
+            "vessel": "glass"
+          }
+        ]
       },
       {
         "id": "cc-step-3",
@@ -1100,7 +1454,45 @@
           "hinglish": "Baraf daalkar thanda doodh kinaari ke sahaare dheere daalein!",
           "englishMeaning": "Drop in ice cubes and pour chilled milk gently along the edge so the foam rises cleanly."
         },
-        "durationMs": 8000
+        "durationMs": 8000,
+        "actionSequence": [
+          {
+            "ingredientId": "ice-cubes",
+            "ingredient": "Ice Cubes",
+            "imageKey": "ing-ice",
+            "searchQuery": "clear ice cubes bowl",
+            "utensil": "katori",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Katori",
+            "action": "scoop_and_pour",
+            "color": "#E2F1F8",
+            "vessel": "glass"
+          },
+          {
+            "ingredientId": "chilled-milk",
+            "ingredient": "Chilled Full-Cream Milk",
+            "imageKey": "ing-milk",
+            "searchQuery": "glass of chilled milk",
+            "utensil": "steel_glass",
+            "rawCount": 2,
+            "count": 2,
+            "unitLabel": "Steel Glass",
+            "action": "liquid_pour",
+            "color": "#FBF7EE",
+            "vessel": "glass"
+          },
+          {
+            "ingredient": "Cold Coffee",
+            "utensil": "ladle",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Swirl & Blend",
+            "action": "stir",
+            "color": "#B78458",
+            "vessel": "glass"
+          }
+        ]
       },
       {
         "id": "cc-step-4",
@@ -1150,7 +1542,32 @@
           "hinglish": "Upar se halka cocoa chhidkein aur thandi serve karein!",
           "englishMeaning": "Finish with a light dusting of cocoa or coffee powder and serve immediately."
         },
-        "durationMs": 6500
+        "durationMs": 6500,
+        "actionSequence": [
+          {
+            "ingredientId": "coffee-powder",
+            "ingredient": "Instant Coffee Powder",
+            "imageKey": "ing-coffee",
+            "searchQuery": "instant coffee powder spoon",
+            "utensil": "chhota_chamach",
+            "rawCount": 2,
+            "count": 2,
+            "unitLabel": "Chhote Chamach",
+            "action": "scoop_and_pour",
+            "color": "#4A2B18",
+            "vessel": "glass"
+          },
+          {
+            "ingredient": "Cold Coffee",
+            "utensil": "ladle",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Swirl & Blend",
+            "action": "stir",
+            "color": "#B78458",
+            "vessel": "glass"
+          }
+        ]
       }
     ],
     "prepMinutes": 5
@@ -1366,7 +1783,45 @@
           "hinglish": "Moong dal aur chawal ko do baar halke haath se dho lein.",
           "englishMeaning": "Rinse yellow moong dal and rice gently twice until starch water clears lightly."
         },
-        "durationMs": 7500
+        "durationMs": 7500,
+        "actionSequence": [
+          {
+            "ingredientId": "moong-dal",
+            "ingredient": "Yellow Split Moong Dal",
+            "imageKey": "ing-moong-dal",
+            "searchQuery": "yellow split moong dal bowl",
+            "utensil": "katori",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Katori",
+            "action": "scoop_and_pour",
+            "color": "#C48A3B",
+            "vessel": "handi"
+          },
+          {
+            "ingredientId": "rice",
+            "ingredient": "Short-Grain / Basmati Rice",
+            "imageKey": "ing-rice",
+            "searchQuery": "white basmati rice bowl",
+            "utensil": "katori",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Katori",
+            "action": "scoop_and_pour",
+            "color": "#E2F1F8",
+            "vessel": "handi"
+          },
+          {
+            "ingredient": "Moong Dal Khichdi",
+            "utensil": "ladle",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Stir Gently",
+            "action": "stir",
+            "color": "#DEB042",
+            "vessel": "handi"
+          }
+        ]
       },
       {
         "id": "kh-step-2",
@@ -1418,7 +1873,45 @@
           "hinglish": "Water, haldi aur namak milakar 3 seeti tak naram paka lein.",
           "englishMeaning": "Combine water, turmeric, and salt and cook for 3 whistles until silky soft."
         },
-        "durationMs": 8000
+        "durationMs": 8000,
+        "actionSequence": [
+          {
+            "ingredientId": "water",
+            "ingredient": "Drinking Water",
+            "imageKey": "ing-milk",
+            "searchQuery": "pouring clear water steel pot",
+            "utensil": "bottle",
+            "rawCount": 2,
+            "count": 2,
+            "unitLabel": "Bottles",
+            "action": "liquid_pour",
+            "color": "#D9EDF5",
+            "vessel": "handi"
+          },
+          {
+            "ingredientId": "turmeric-salt",
+            "ingredient": "Turmeric Powder & Salt",
+            "imageKey": "moong-dal-khichdi",
+            "searchQuery": "turmeric powder spoon",
+            "utensil": "chhota_chamach",
+            "rawCount": 2,
+            "count": 2,
+            "unitLabel": "Chhote Chamach",
+            "action": "scoop_and_pour",
+            "color": "#FAF6EE",
+            "vessel": "handi"
+          },
+          {
+            "ingredient": "Moong Dal Khichdi",
+            "utensil": "ladle",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Stir Gently",
+            "action": "stir",
+            "color": "#DEB042",
+            "vessel": "handi"
+          }
+        ]
       },
       {
         "id": "kh-step-3",
@@ -1463,7 +1956,32 @@
           "hinglish": "Karchhi se halka ghot kar dekhein — malaidaar dhaar mein gire to tadka lagayein.",
           "englishMeaning": "Mash gently with the ladle until it falls smoothly in a creamy unified ribbon."
         },
-        "durationMs": 7500
+        "durationMs": 7500,
+        "actionSequence": [
+          {
+            "ingredientId": "water",
+            "ingredient": "Drinking Water",
+            "imageKey": "ing-milk",
+            "searchQuery": "pouring clear water steel pot",
+            "utensil": "bottle",
+            "rawCount": 2,
+            "count": 2,
+            "unitLabel": "Bottles",
+            "action": "liquid_pour",
+            "color": "#D9EDF5",
+            "vessel": "handi"
+          },
+          {
+            "ingredient": "Moong Dal Khichdi",
+            "utensil": "ladle",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Stir Gently",
+            "action": "stir",
+            "color": "#DEB042",
+            "vessel": "handi"
+          }
+        ]
       },
       {
         "id": "kh-step-4",
@@ -1514,7 +2032,32 @@
           "hinglish": "Desi ghee mein jeera sunehra tadka kar khichdi par chhaunk laga dein!",
           "englishMeaning": "Crackle cumin in hot desi ghee and pour sizzling directly onto the khichdi."
         },
-        "durationMs": 8000
+        "durationMs": 8000,
+        "actionSequence": [
+          {
+            "ingredientId": "desi-ghee",
+            "ingredient": "Desi Ghee",
+            "imageKey": "ing-ghee",
+            "searchQuery": "golden desi ghee tadka",
+            "utensil": "bada_chamach",
+            "rawCount": 2,
+            "count": 2,
+            "unitLabel": "Bade Chamach",
+            "action": "scoop_and_pour",
+            "color": "#E8B647",
+            "vessel": "handi"
+          },
+          {
+            "ingredient": "Moong Dal Khichdi",
+            "utensil": "ladle",
+            "rawCount": 1,
+            "count": 1,
+            "unitLabel": "Stir Gently",
+            "action": "stir",
+            "color": "#DEB042",
+            "vessel": "handi"
+          }
+        ]
       }
     ],
     "prepMinutes": 18

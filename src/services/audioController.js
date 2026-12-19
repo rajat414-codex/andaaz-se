@@ -167,6 +167,10 @@ class AndaazAudioController {
     this.activeWordDurMs = 280;
     this.speechPauseGap = false;
     this.inSpeechSilence = false;
+    this.clauseWords = [];
+    this.clauseWordIdx = 1;
+    this.sawBoundary = false;
+    this.lastKeepAliveMs = 0;
 
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       const load = () => {
@@ -315,6 +319,10 @@ class AndaazAudioController {
     this.activeWordSeq = ['rest'];
     this.speechPauseGap = false;
     this.inSpeechSilence = false;
+    this.clauseWords = [];
+    this.clauseWordIdx = 1;
+    this.sawBoundary = false;
+    this.lastKeepAliveMs = 0;
   }
 
   stop() {
@@ -394,7 +402,9 @@ class AndaazAudioController {
     const high = highCount ? highSum / highCount : 0;
 
     // Weighted RMS amplitude focused cleanly on human voice range (300Hz–3kHz)
-    const rms = Math.min(1, (low * 0.34 + mid * 0.44 + high * 0.22) * 1.9);
+    const rawRms = Math.min(1, (low * 0.34 + mid * 0.44 + high * 0.22) * 1.9);
+    // Low-pass smoothing (alpha = 0.2) prevents jittery lip flapping
+    const rms = this.currentAmplitude + (rawRms - this.currentAmplitude) * 0.2;
     const total = Math.max(0.001, low + mid + high);
     const highRatio = high / total;
     const lowMidRatio = (low + mid * 0.65) / total;
@@ -458,15 +468,45 @@ class AndaazAudioController {
         return;
       }
 
-      // Mode B: speechSynthesis fallback driven by word boundary + syllable vowel cues
+      // Mode B: speechSynthesis fallback driven by word boundary + single-rAF cadence (zero setInterval!)
       if (this.usingSpeech && !this.muted) {
+        // Chrome ~15s cutoff keep-alive handled directly inside the single rAF loop
+        if (
+          typeof window !== 'undefined' &&
+          'speechSynthesis' in window &&
+          window.speechSynthesis.speaking &&
+          nowMs - this.lastKeepAliveMs >= 9500
+        ) {
+          this.lastKeepAliveMs = nowMs;
+          if (window.speechSynthesis.paused) {
+            window.speechSynthesis.resume();
+          } else {
+            window.speechSynthesis.pause();
+            window.speechSynthesis.resume();
+          }
+        }
+
         if (this.speechPauseGap || this.inSpeechSilence) {
           this.currentViseme = 'rest';
           this.currentAmplitude = 0;
           emitFrame(0, 'rest', false);
         } else {
           const wordElapsed = Math.max(0, nowMs - this.activeWordStart);
-          const ratio = Math.min(0.999, wordElapsed / Math.max(120, this.activeWordDurMs));
+          // Fallback word advance when remote voices omit onboundary events
+          if (!this.sawBoundary && wordElapsed >= this.activeWordDurMs) {
+            if (this.clauseWordIdx < this.clauseWords.length) {
+              const nextWord = this.clauseWords[this.clauseWordIdx++];
+              this.activeWordSeq = wordToVisemeSequence(nextWord);
+              this.activeWordStart = nowMs;
+              this.activeWordDurMs = Math.max(210, Math.min(460, nextWord.length * 65));
+              this.currentEmphasize = MEASUREMENT_TOKEN_RE.test(nextWord);
+            } else {
+              this.speechPauseGap = true;
+            }
+          }
+
+          const clampedElapsed = Math.max(0, nowMs - this.activeWordStart);
+          const ratio = Math.min(0.999, clampedElapsed / Math.max(120, this.activeWordDurMs));
           const seq = this.activeWordSeq;
           const v = seq[Math.min(seq.length - 1, Math.floor(ratio * seq.length))] || 'slight';
           const ampMap = {
@@ -477,11 +517,12 @@ class AndaazAudioController {
             wide_ee: 0.68,
             open_ah: 0.88,
           };
-          const pulse = 0.84 + 0.16 * Math.sin(nowMs * 0.028);
-          const amp = Math.min(1, (ampMap[v] || 0.35) * pulse);
+          const pulse = 0.86 + 0.14 * Math.sin(nowMs * 0.022);
+          const targetAmp = Math.min(1, (ampMap[v] || 0.35) * pulse);
+          const smoothAmp = this.currentAmplitude + (targetAmp - this.currentAmplitude) * 0.2;
           this.currentViseme = v;
-          this.currentAmplitude = amp;
-          emitFrame(amp, v, this.currentEmphasize);
+          this.currentAmplitude = smoothAmp;
+          emitFrame(smoothAmp, v, this.currentEmphasize);
         }
         this.rafId = window.requestAnimationFrame(tick);
         return;
@@ -720,16 +761,7 @@ class AndaazAudioController {
         return;
       }
 
-      // Heartbeat keep-alive preventing Chrome ~15s long-utterance cutoff
-      this.keepAliveId = window.setInterval(() => {
-        if (!window.speechSynthesis.speaking) return;
-        if (window.speechSynthesis.paused) {
-          window.speechSynthesis.resume();
-        } else {
-          window.speechSynthesis.pause();
-          window.speechSynthesis.resume();
-        }
-      }, 9500);
+      this.lastKeepAliveMs = performance.now();
 
       let completedChars = 0;
       for (let i = 0; i < clauses.length; i++) {
@@ -737,10 +769,11 @@ class AndaazAudioController {
         const { text: clause, pauseMs } = clauses[i];
         onProgress?.(Math.min(0.96, completedChars / totalChars));
 
-        // Seed syllable cadence immediately in case remote voice omits onboundary
+        // Seed syllable cadence right on the shared rAF clock (zero setInterval timers)
         const words = clause.split(/\s+/).filter(Boolean);
-        let fallbackWordTimer = null;
-        let sawBoundary = false;
+        this.clauseWords = words;
+        this.clauseWordIdx = 1;
+        this.sawBoundary = false;
 
         const primeWord = (word, approxMs = 310) => {
           this.speechPauseGap = false;
@@ -767,27 +800,11 @@ class AndaazAudioController {
           // Smooth word-boundary driver synced to active Hindi/Hinglish word vowels/consonants
           utter.onboundary = (ev) => {
             if (this.sessionId !== activeSession) return;
-            sawBoundary = true;
-            if (fallbackWordTimer !== null) {
-              window.clearInterval(fallbackWordTimer);
-              fallbackWordTimer = null;
-            }
+            this.sawBoundary = true;
             const word = extractWordAt(clause, ev.charIndex || 0);
             const approxMs = Math.max(190, Math.min(540, word.length * 68));
             primeWord(word, approxMs);
           };
-
-          // Fallback syllable cadence timer if browser voice doesn't emit onboundary events
-          let wIdx = 1;
-          fallbackWordTimer = window.setInterval(() => {
-            if (sawBoundary || this.sessionId !== activeSession || this.inSpeechSilence) return;
-            if (wIdx < words.length) {
-              const w = words[wIdx++];
-              primeWord(w, Math.max(210, Math.min(460, w.length * 65)));
-            } else {
-              this.speechPauseGap = true;
-            }
-          }, 315);
 
           utter.onpause = () => {
             this.inSpeechSilence = true;
@@ -803,10 +820,6 @@ class AndaazAudioController {
             if (settled) return;
             settled = true;
             window.clearTimeout(guard);
-            if (fallbackWordTimer !== null) {
-              window.clearInterval(fallbackWordTimer);
-              fallbackWordTimer = null;
-            }
             this.speechPauseGap = true;
             this.currentEmphasize = false;
             resolve(ok);

@@ -225,6 +225,21 @@ export const DualPovCookingStage: React.FC<DualPovCookingStageProps> = ({
     wristAngle = 14 + Math.cos(angle) * 5;
   }
 
+  // Exact rotated world-space origin of utensil tip / pour lip so streams NEVER detach!
+  const rad = (wristAngle * Math.PI) / 180;
+  const toWorld = (lx: number, ly: number) => ({
+    x: wristX + lx * Math.cos(rad) - ly * Math.sin(rad),
+    y: wristY + lx * Math.sin(rad) + ly * Math.cos(rad),
+  });
+  const spoonTipWorld =
+    current.utensil === 'bada_chamach'
+      ? toWorld(-62, 1)
+      : current.utensil === 'katori'
+      ? toWorld(-38, 2)
+      : toWorld(-51, 1);
+  const pourLipWorld =
+    current.utensil === 'bottle' ? toWorld(-36, -18) : toWorld(-39, -6);
+
   const flamePulse = Math.sin(frame.totalTime * 11) * 0.5 + Math.cos(frame.totalTime * 17) * 0.5;
   const activeCountText =
     current.action === 'stir'
@@ -549,10 +564,10 @@ export const DualPovCookingStage: React.FC<DualPovCookingStageProps> = ({
           />
         )}
 
-        {/* CONTINUOUS LAMINAR LIQUID POUR STREAM */}
+        {/* CONTINUOUS LAMINAR LIQUID POUR STREAM (anchored exactly to rotated vessel mouth lip!) */}
         {current.action === 'liquid_pour' && pourStreamAlpha > 0.05 && (
           <path
-            d={`M ${vesselCx + 18} ${vesselRimY - 34} Q ${vesselCx + 4} ${vesselRimY - 6}, ${vesselCx} ${liquidSurfaceY}`}
+            d={`M ${pourLipWorld.x.toFixed(1)} ${pourLipWorld.y.toFixed(1)} Q ${((pourLipWorld.x + vesselCx) / 2 - 4).toFixed(1)} ${vesselRimY - 6}, ${vesselCx} ${liquidSurfaceY}`}
             fill="none"
             stroke={current.color}
             strokeWidth="7.5"
@@ -561,7 +576,7 @@ export const DualPovCookingStage: React.FC<DualPovCookingStageProps> = ({
           />
         )}
 
-        {/* FALLING PARTICLES (sugar crystals, tea leaves, spices, ghee drops) */}
+        {/* FALLING PARTICLES (anchored exactly to rotated spoon bowl / tip!) */}
         {(current.action === 'scoop_and_pour' || current.action === 'sprinkle') &&
           particleProgress >= 0 && (
             <g>
@@ -572,10 +587,10 @@ export const DualPovCookingStage: React.FC<DualPovCookingStageProps> = ({
                 const p = t / 0.72;
                 const startX =
                   current.action === 'sprinkle'
-                    ? wristX - 24 + ((idx * 13) % 18) - 9
-                    : vesselCx + ((idx % 3) - 1) * 4;
-                const py = lerp(vesselRimY - 28, liquidSurfaceY + 2, p * p);
-                const px = startX + Math.sin(idx * 2.1 + p * 5) * 4;
+                    ? spoonTipWorld.x + ((idx * 13) % 16) - 8
+                    : spoonTipWorld.x + ((idx % 3) - 1) * 3;
+                const py = lerp(spoonTipWorld.y + 3, liquidSurfaceY + 2, p * p);
+                const px = startX + Math.sin(idx * 2.1 + p * 5) * 3.5;
                 return (
                   <circle
                     key={idx}

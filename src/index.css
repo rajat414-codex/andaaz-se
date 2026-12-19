@@ -4,88 +4,32 @@
   --font-sans: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
   --font-serif: "Fraunces", Georgia, serif;
   --font-devanagari: "Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif;
+
+  --color-cream: #faf6f0;
+  --color-linen: #f4ece2;
+  --color-ivory: #fdfbf8;
+  --color-hairline: #e6ddd2;
+  --color-forest: #264222;
+  --color-forest-dark: #1c3119;
+  --color-terracotta: #c65d3b;
+  --color-terracotta-soft: #f8ebe4;
+  --color-terracotta-border: #dfb6a5;
+  --color-espresso: #2a1b15;
+  --color-ink: #201612;
+  --color-body: #5f534c;
 }
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
     font-family: var(--font-sans);
-    background-color: #fbf6ee;
-    color: #241914;
+    background-color: #faf6f0;
+    color: #201612;
     overflow-x: hidden;
   }
-}
-
-/* Appetizing slow Ken Burns hero pan & subtle rising steam shimmer */
-@keyframes kenBurnsSlow {
-  0% {
-    transform: scale(1) translate3d(0, 0, 0);
-  }
-  50% {
-    transform: scale(1.075) translate3d(-0.8%, -0.6%, 0);
-  }
-  100% {
-    transform: scale(1.02) translate3d(0.6%, -0.3%, 0);
-  }
-}
-
-@keyframes steamShimmer {
-  0% {
-    transform: translateY(12px) scaleX(0.95);
-    opacity: 0;
-  }
-  45% {
-    opacity: 0.34;
-  }
-  100% {
-    transform: translateY(-54px) scaleX(1.12);
-    opacity: 0;
-  }
-}
-
-.animate-ken-burns {
-  animation: kenBurnsSlow 16s ease-in-out infinite alternate;
-}
-
-.animate-steam-shimmer {
-  animation: steamShimmer 4.6s ease-out infinite;
-}
-
-/* Warm daylight surface patterns and subtle animations */
-@keyframes gentleFloat {
-  0%, 100% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(-4px);
-  }
-}
-
-@keyframes cardSlideIn {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0px) scale(1);
-  }
-}
-
-@keyframes voiceWave {
-  0%, 100% {
-    transform: scaleY(0.32);
-  }
-  50% {
-    transform: scaleY(1);
-  }
-}
-
-.animate-card-in {
-  animation: cardSlideIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.animate-gentle-float {
-  animation: gentleFloat 4.8s ease-in-out infinite;
 }
 
 .font-editorial {
@@ -96,18 +40,27 @@
   font-family: var(--font-devanagari);
 }
 
-/* Soft custom scrollbar for clean SaaS warmth */
+/* Crisp warm editorial shadows — zero neon/glow */
+.shadow-heirloom {
+  box-shadow: 0 2px 14px -4px rgba(42, 27, 21, 0.06), 0 1px 3px rgba(42, 27, 21, 0.04);
+}
+
+.shadow-heirloom-hover {
+  box-shadow: 0 12px 30px -10px rgba(42, 27, 21, 0.11), 0 2px 6px rgba(42, 27, 21, 0.04);
+}
+
+/* Soft custom scrollbar */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 ::-webkit-scrollbar-track {
-  background: #f5ede1;
+  background: #f4ece2;
 }
 ::-webkit-scrollbar-thumb {
-  background: #d4bfa8;
+  background: #d5c8bc;
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #b99b7c;
+  background: #bfa996;
 }
