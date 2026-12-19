@@ -168,7 +168,13 @@ export interface DishRecipe {
   introVoice: VoiceScript;
   ingredients: IngredientItem[];
   steps: CookingStep[];
-  sourceType?: 'verified_seed' | 'aws_lambda' | 'themealdb' | 'smart_local' | 'local_fallback';
+  sourceType?:
+    | 'verified_seed'
+    | 'classic_curated'
+    | 'aws_lambda'
+    | 'themealdb'
+    | 'smart_local'
+    | 'local_fallback';
 }
 
 export interface CheckPanResult {

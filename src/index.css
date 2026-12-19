@@ -64,3 +64,53 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #bfa996;
 }
+
+/* Smooth cinematic Ken Burns pan/zoom & subtle culinary steam shimmer */
+@keyframes andaazKenBurns {
+  0% {
+    transform: scale(1.01) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.09) translate3d(-1.5%, -1%, 0);
+  }
+  100% {
+    transform: scale(1.04) translate3d(1%, -1.5%, 0);
+  }
+}
+
+@keyframes andaazSteamRise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.92);
+  }
+  35% {
+    opacity: 0.24;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(6px, -48px, 0) scale(1.25);
+  }
+}
+
+.animate-ken-burns {
+  animation: andaazKenBurns 22s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.animate-ken-burns-paused {
+  animation: andaazKenBurns 22s ease-in-out infinite alternate;
+  animation-play-state: paused;
+}
+
+.animate-steam {
+  animation: andaazSteamRise 6.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ken-burns,
+  .animate-ken-burns-paused,
+  .animate-steam {
+    animation: none;
+  }
+}

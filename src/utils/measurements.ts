@@ -140,40 +140,125 @@ export function formatScaledMetric(
   return `${formatReadableNumber(roundedCount)} ${countUnit || 'pcs'}`;
 }
 
-type SmartKind = 'spoon_small' | 'solid_katori' | 'liquid';
+export type MeasurementCategory =
+  | 'liquid'
+  | 'oil'
+  | 'spice'
+  | 'sugar'
+  | 'flour'
+  | 'carrot'
+  | 'solid'
+  | 'count';
 
-function classifyIngredient(item: QuantifiedIngredient, scaledVal: number): SmartKind {
-  const n = (item.name || '').toLowerCase();
+export function inferMeasurementCategory(
+  name: string,
+  unit: 'ml' | 'g' | 'L' | 'count'
+): MeasurementCategory {
+  if (unit === 'count') return 'count';
+  const n = (name || '').toLowerCase();
 
-  // Pure liquids (except tiny water splash <= 30 ml)
-  if (item.metricUnit === 'L') return 'liquid';
-  if (item.metricUnit === 'ml') {
-    if (scaledVal <= 35) return 'spoon_small';
+  if (unit === 'L') return 'liquid';
+  if (unit === 'ml') {
+    if (/oil|ghee|butter|juice|vinegar|extract/.test(n)) return 'oil';
     return 'liquid';
   }
 
-  // Fats, oils, spices, coffee, tea, small sugar/nuts always use spoons!
   if (
-    /ghee|butter|oil|cardamom|elaichi|nutmeg|jaiphal|turmeric|haldi|salt|namak|cumin|jeera|hing|coffee|cocoa|tea|amla|pepper|oregano|soda|masala/.test(
+    /ghee|butter|oil|cardamom|elaichi|nutmeg|jaiphal|turmeric|haldi|salt|namak|cumin|jeera|hing|coffee|cocoa|tea|amla|pepper|oregano|soda|masala|chilli|chili|ajwain|coriander powder|dhania powder|kasuri/.test(
       n
     )
   ) {
-    return scaledVal >= 90 ? 'solid_katori' : 'spoon_small';
+    return /ghee|butter|oil/.test(n) ? 'oil' : 'spice';
   }
 
-  // Sugar / nuts / semolina in small amounts (<= 65 g) use Bade Chamach; bulk uses Katori/Cup
-  if (/sugar|jaggery|gud|almond|cashew|raisin|peanut|sooji|semolina/.test(n) && scaledVal <= 65) {
-    return 'spoon_small';
-  }
+  if (/sugar|jaggery|gud|honey/.test(n)) return 'sugar';
+  if (/carrot|gajar/.test(n)) return 'carrot';
+  if (/maida|flour|atta|besan|sattu|sooji|semolina/.test(n)) return 'flour';
 
-  // Everything else solid (grated carrots, dal, rice, chickpeas, maida, curd, onion, tomato) -> Katori / Cup
-  return 'solid_katori';
+  // Paneer, tofu, curd, dahi, dal, rice, chickpeas, onion, tomato, capsicum, potato -> deterministic solid!
+  return 'solid';
 }
 
 /**
- * Smart culinary pairing:
+ * Single deterministic household unit converter.
+ * Identical (amount, unit, category, vessel) ALWAYS produces the exact same string
+ * — e.g. 200 g Paneer and 200 g Firm Tofu both map deterministically to "1¼ Katori".
+ */
+export function formatHouseholdUnit(
+  amount: number,
+  unit: 'ml' | 'g' | 'L' | 'count',
+  category: MeasurementCategory,
+  vessel: BartanVessel,
+  opts?: { countUnit?: string; nameHint?: string }
+): string {
+  if (unit === 'count' || category === 'count') {
+    if (opts?.countUnit === 'ice cubes') return 'chilled cubes';
+    return opts?.countUnit || 'pieces';
+  }
+
+  // Normalize tiny liquid splashes (<= 35 ml) & oils/spices/small sugar -> spoons
+  const isSpoonScale =
+    category === 'oil' ||
+    category === 'spice' ||
+    (category === 'sugar' && amount <= 65) ||
+    (category === 'flour' && amount <= 45) ||
+    (category === 'liquid' && unit === 'ml' && amount <= 35) ||
+    (category === 'solid' && /paste|garlic|ginger/.test((opts?.nameHint || '').toLowerCase()) && amount <= 35);
+
+  if (isSpoonScale && amount < 90) {
+    if (amount <= 12) {
+      const tspCount = amount / 5;
+      const qtyStr = formatReadableNumber(tspCount);
+      return `${qtyStr} ${tspCount > 1.25 ? 'Chhote Chamach' : 'Chhota Chamach'}`;
+    }
+    const tbspCount = amount / 15;
+    const qtyStr = formatReadableNumber(tbspCount);
+    return `${qtyStr} ${tbspCount > 1.25 ? 'Bade Chamach' : 'Bada Chamach'}`;
+  }
+
+  // Bulk sugar -> Cup / Chamach
+  if (category === 'sugar') {
+    const cups = amount / 200;
+    const qtyStr = formatReadableNumber(cups);
+    const tbsp = Math.round(amount / 15);
+    return `${qtyStr} Cup / ~${tbsp} Bade Chamach`;
+  }
+
+  // Liquids -> User's selected liquid vessel (fallback to Steel Glass if spoon is selected)
+  if (category === 'liquid') {
+    const volumeMl = unit === 'L' ? amount * 1000 : amount;
+    const liquidVessel =
+      vessel.category === 'spoon'
+        ? MERA_BARTAN_VESSELS.find((v) => v.id === 'steel_glass')!
+        : vessel;
+    const vCount = volumeMl / liquidVessel.capacityMl;
+    const qtyStr = formatReadableNumber(vCount);
+    if (volumeMl >= 950 && volumeMl <= 1050) {
+      return `${qtyStr} ${liquidVessel.name} / 2 Bottles`;
+    }
+    return `${qtyStr} ${liquidVessel.name}`;
+  }
+
+  // Solids (Paneer, Tofu, Dal, Rice, Curd, Veggies, Flours) -> deterministic Katori!
+  const katoriCap = vessel.category === 'katori' ? vessel.capacityMl : 160;
+  const katoriName = vessel.category === 'katori' ? vessel.name : 'Katori';
+
+  // Category-only divisor (never dependent on arbitrary ingredient name tweaks!)
+  let gramsPerKatori = katoriCap;
+  if (category === 'carrot') gramsPerKatori = Math.round(katoriCap * 0.95);
+  else if (category === 'flour') gramsPerKatori = Math.round(katoriCap * 0.85);
+
+  const kCount = amount / gramsPerKatori;
+  const qtyStr = formatReadableNumber(kCount);
+  const extraNote =
+    category === 'carrot' ? ` (~${Math.max(1, Math.round(amount / 95))} carrots)` : '';
+  return `${qtyStr} ${katoriName}${extraNote}`;
+}
+
+/**
+ * Smart culinary pairing built on the deterministic `formatHouseholdUnit`:
  * - Oils/Ghee/Spices/small sugars -> Bade Chamach (15 g/ml) or Chhota Chamach (5 g/ml).
- * - Solids/Grated veggies/Dal/Rice/Flour -> Katori (~150–180 g/ml) or Cup (never Steel Glass!).
+ * - Solids (Paneer, Tofu, Veggies, Dal, Rice, Flour, Curd) -> deterministic Katori (~160 g default).
  * - Liquids (Milk/Water/Buttermilk) -> User's selected "Mera Bartan" liquid vessel (+ Bottles).
  */
 export function formatPairedMeasure(
@@ -190,82 +275,11 @@ export function formatPairedMeasure(
     return { metric, household: label, paired: `${metric} (${label})` };
   }
 
-  const kind = classifyIngredient(item, scaledVal);
-
-  // 1. Oils, ghee, spices, coffee, small sugar/nuts -> Chamach!
-  if (kind === 'spoon_small') {
-    if (scaledVal <= 12) {
-      const tspCount = scaledVal / 5;
-      const qtyStr = formatReadableNumber(tspCount);
-      const unitLabel = tspCount > 1.25 ? 'Chhote Chamach' : 'Chhota Chamach';
-      return {
-        metric,
-        household: `${qtyStr} ${unitLabel}`,
-        paired: `${metric} (${qtyStr} ${unitLabel})`,
-      };
-    }
-    const tbspCount = scaledVal / 15;
-    const qtyStr = formatReadableNumber(tbspCount);
-    const unitLabel = tbspCount > 1.25 ? 'Bade Chamach' : 'Bada Chamach';
-    return {
-      metric,
-      household: `${qtyStr} ${unitLabel}`,
-      paired: `${metric} (${qtyStr} ${unitLabel})`,
-    };
-  }
-
-  // 2. Solids (Grated Carrots, Dal, Rice, Flour, Chickpeas, bulk Sugar) -> Katori / Cup (NEVER Steel Glass!)
-  if (kind === 'solid_katori') {
-    const n = (item.name || '').toLowerCase();
-    // Pick katori if user selected one, else default sensible Medium Katori (~150–160 g effective)
-    const katoriCap =
-      selectedVessel.category === 'katori' ? selectedVessel.capacityMl : 160;
-    const katoriName =
-      selectedVessel.category === 'katori' ? selectedVessel.name : 'Katori';
-
-    // Realistic household weight per katori for common Indian staples
-    let gramsPerKatori = katoriCap;
-    if (/carrot|gajar/.test(n)) gramsPerKatori = Math.round(katoriCap * 0.95); // grated packed ~150g per katori
-    else if (/maida|flour|atta/.test(n)) gramsPerKatori = Math.round(katoriCap * 0.85);
-    else if (/sugar|jaggery|gud/.test(n)) {
-      const cups = scaledVal / 200;
-      const qtyStr = formatReadableNumber(cups);
-      const tbsp = Math.round(scaledVal / 15);
-      return {
-        metric,
-        household: `${qtyStr} Cup`,
-        paired: `${metric} (${qtyStr} Cup / ~${tbsp} Bade Chamach)`,
-      };
-    }
-
-    const kCount = scaledVal / gramsPerKatori;
-    const qtyStr = formatReadableNumber(kCount);
-    const extraNote = /carrot|gajar/.test(n)
-      ? ` (~${Math.max(1, Math.round(scaledVal / 95))} carrots)`
-      : '';
-    return {
-      metric,
-      household: `${qtyStr} ${katoriName}${extraNote}`,
-      paired: `${metric} (${qtyStr} ${katoriName}${extraNote})`,
-    };
-  }
-
-  // 3. Liquids (Milk, Water, Buttermilk, Decoction) -> User's chosen "Mera Bartan" vessel!
-  const volumeMl = item.metricUnit === 'L' ? scaledVal * 1000 : scaledVal;
-  const liquidVessel =
-    selectedVessel.category === 'spoon'
-      ? MERA_BARTAN_VESSELS.find((v) => v.id === 'steel_glass')!
-      : selectedVessel;
-
-  const vCount = volumeMl / liquidVessel.capacityMl;
-  const qtyStr = formatReadableNumber(vCount);
-  let household = `${qtyStr} ${liquidVessel.name}`;
-
-  if (volumeMl >= 950 && volumeMl <= 1050) {
-    household = `${qtyStr} ${liquidVessel.name} / 2 Bottles`;
-  } else if (volumeMl >= 480 && volumeMl <= 520 && liquidVessel.id === 'steel_glass') {
-    household = `${qtyStr} ${liquidVessel.name}`;
-  }
+  const category = inferMeasurementCategory(item.name || '', item.metricUnit);
+  const household = formatHouseholdUnit(scaledVal, item.metricUnit, category, selectedVessel, {
+    countUnit: item.countUnit,
+    nameHint: item.name,
+  });
 
   return {
     metric,

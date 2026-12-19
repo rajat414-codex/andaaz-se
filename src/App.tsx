@@ -11,7 +11,7 @@ import { MERA_BARTAN_VESSELS, VesselId } from './utils/measurements';
 import { SiteNavbar, AppView } from './components/app/SiteNavbar';
 import { SiteFooter } from './components/app/SiteFooter';
 import { HomeView } from './components/app/HomeView';
-import { CookModeView } from './components/app/CookModeView';
+import { TutorialVideoPlayer } from './components/app/TutorialVideoPlayer';
 import { DecodeRawRecipeView } from './components/app/DecodeRawRecipeView';
 import { AudioAssetsModal } from './components/ui/AudioAssetsModal';
 
@@ -30,8 +30,6 @@ export function App() {
     () => (getSeedRecipes()[0] as DishRecipe | undefined)?.id || ''
   );
   const [view, setView] = useState<AppView>('home');
-  const [cookStage, setCookStage] = useState<'ingredients' | 'cooking'>('ingredients');
-  const [stepIndex, setStepIndex] = useState<number>(0);
 
   const [selectedVesselId, setSelectedVesselId] = useState<VesselId>('steel_glass');
   const [servings, setServings] = useState<number>(
@@ -46,6 +44,13 @@ export function App() {
   const [customHostPoses, setCustomHostPoses] = useState<Record<string, string>>({});
   const [isAudioModalOpen, setIsAudioModalOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [lastSceneMeta, setLastSceneMeta] = useState<{
+    key: string;
+    assetKey: string;
+    devanagari: string;
+    hinglish: string;
+    durationMs: number;
+  } | null>(null);
 
   const sceneAudio = useSceneAudio();
 
@@ -96,15 +101,14 @@ export function App() {
   );
 
   const activateRecipe = useCallback(
-    (dish: DishRecipe, startStage: 'ingredients' | 'cooking' = 'ingredients') => {
+    (dish: DishRecipe) => {
       sceneAudio.unlockSpeechAndAudio();
       sceneAudio.stop();
       setRecipes((prev) => (prev.some((r) => r.id === dish.id) ? prev : [dish, ...prev]));
       setActiveDishId(dish.id);
       setAppliedAlternatives({});
-      setStepIndex(0);
       setServings(dish.baseServings || 2);
-      setCookStage(startStage);
+      setLastSceneMeta(null);
       setView('cook');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
@@ -120,7 +124,7 @@ export function App() {
       try {
         const { recipe } = await fetchOrGenerateRecipe(clean, awsConfig.recipeApiUrl);
         if (recipe) {
-          activateRecipe(recipe as DishRecipe, 'ingredients');
+          activateRecipe(recipe as DishRecipe);
         }
       } finally {
         setIsGenerating(false);
@@ -131,7 +135,7 @@ export function App() {
 
   const handleOpenDish = useCallback(
     (dish: DishRecipe) => {
-      activateRecipe(dish, 'ingredients');
+      activateRecipe(dish);
     },
     [activateRecipe]
   );
@@ -154,37 +158,43 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [sceneAudio]);
 
-  const handlePlayCurrentVoice = useCallback(
-    (devanagari: string, hinglish: string, key: string) => {
-      if (!activeRecipe) return;
+  const handlePlaySceneNarration = useCallback(
+    (req: {
+      key: string;
+      assetKey: string;
+      devanagari: string;
+      hinglish: string;
+      durationMs: number;
+      onFinished?: () => void;
+    }) => {
       sceneAudio.unlockSpeechAndAudio();
-      const isIntro = key.endsWith(':intro');
-      const stepMatch = !isIntro
-        ? activeRecipe.steps.find((s) => key.endsWith(`:${s.id}`))
-        : undefined;
-      const assetKey = isIntro
-        ? activeRecipe.introVoice.audioAssetKey
-        : stepMatch?.voice.audioAssetKey || '';
-      const durationMs = isIntro ? 10000 : stepMatch?.durationMs || 9000;
-
+      setLastSceneMeta({
+        key: req.key,
+        assetKey: req.assetKey,
+        devanagari: req.devanagari,
+        hinglish: req.hinglish,
+        durationMs: req.durationMs,
+      });
       void sceneAudio.loadAndPlayScene({
-        sceneKey: key,
-        audioAssetKey: assetKey,
-        textDevanagari: devanagari,
-        textHinglish: hinglish,
-        customAudioUrl: customAudioMap[key],
-        fallbackDurationMs: durationMs,
+        sceneKey: req.key,
+        audioAssetKey: req.assetKey,
+        textDevanagari: req.devanagari,
+        textHinglish: req.hinglish,
+        customAudioUrl: customAudioMap[req.key],
+        fallbackDurationMs: req.durationMs,
         awsConfig,
+        onSceneFinished: req.onFinished,
       });
     },
-    [activeRecipe, awsConfig, customAudioMap, sceneAudio]
+    [awsConfig, customAudioMap, sceneAudio]
   );
 
   const handleApplyAlternative = useCallback(
-    (ingId: string, alt: IngredientAlternative) => {
+    (ingId: string, alt: IngredientAlternative, speak = true) => {
       if (!activeRecipe) return;
-      sceneAudio.unlockSpeechAndAudio();
       setAppliedAlternatives((prev) => ({ ...prev, [ingId]: alt }));
+      if (!speak) return;
+      sceneAudio.unlockSpeechAndAudio();
       const key = `${activeRecipe.id}:alt:${alt.id}`;
       void sceneAudio.loadAndPlayScene({
         sceneKey: key,
@@ -192,7 +202,7 @@ export function App() {
         textDevanagari: alt.voiceDevanagari,
         textHinglish: alt.voiceHinglish,
         customAudioUrl: customAudioMap[key],
-        fallbackDurationMs: 7000,
+        fallbackDurationMs: 6500,
         awsConfig,
       });
     },
@@ -207,68 +217,53 @@ export function App() {
     setCustomHostPoses((prev) => ({ ...prev, [poseKey]: url }));
   }, []);
 
-  const activeStep = activeRecipe?.steps[stepIndex] || activeRecipe?.steps[0];
-  const activeSceneKey = activeRecipe
-    ? cookStage === 'ingredients'
-      ? `${activeRecipe.id}:intro`
-      : `${activeRecipe.id}:${activeStep?.id || 'step-1'}`
-    : '';
-  const activeScriptText = activeRecipe
-    ? cookStage === 'ingredients'
-      ? activeRecipe.introVoice.devanagari
-      : activeStep?.voice.devanagari || ''
-    : '';
+  const activeSceneKey = lastSceneMeta?.key || (activeRecipe ? `${activeRecipe.id}:intro` : '');
+  const activeScriptText =
+    lastSceneMeta?.devanagari || (activeRecipe ? activeRecipe.introVoice.devanagari : '');
 
   const handleTestActiveVoice = useCallback(() => {
     if (!activeRecipe) return;
-    if (cookStage === 'ingredients') {
-      handlePlayCurrentVoice(
-        activeRecipe.introVoice.devanagari,
-        activeRecipe.introVoice.hinglish,
-        `${activeRecipe.id}:intro`
-      );
-    } else if (activeStep) {
-      handlePlayCurrentVoice(
-        activeStep.voice.devanagari,
-        activeStep.voice.hinglish,
-        `${activeRecipe.id}:${activeStep.id}`
-      );
+    if (lastSceneMeta) {
+      handlePlaySceneNarration(lastSceneMeta);
+      return;
     }
-  }, [activeRecipe, activeStep, cookStage, handlePlayCurrentVoice]);
+    handlePlaySceneNarration({
+      key: `${activeRecipe.id}:intro`,
+      assetKey: activeRecipe.introVoice.audioAssetKey,
+      devanagari: activeRecipe.introVoice.devanagari,
+      hinglish: activeRecipe.introVoice.hinglish,
+      durationMs: 10000,
+    });
+  }, [activeRecipe, handlePlaySceneNarration, lastSceneMeta]);
 
   return (
     <>
       {view === 'cook' && activeRecipe ? (
-        <CookModeView
+        <TutorialVideoPlayer
           recipe={activeRecipe}
-          stage={cookStage}
-          stepIndex={stepIndex}
           selectedVessel={selectedVessel}
           servings={servings}
           awsConfig={awsConfig}
           appliedAlternatives={appliedAlternatives}
-          isPlaying={sceneAudio.isPlaying}
+          isAudioPlaying={sceneAudio.isPlaying}
           isMuted={sceneAudio.isMuted}
           audioBlocked={sceneAudio.audioBlocked}
+          audioProgress={sceneAudio.progress}
           speechAmplitude={sceneAudio.amplitude}
           activeVoiceName={sceneAudio.activeVoiceName}
-          visemeRef={sceneAudio.visemeRef}
-          amplitudeRef={sceneAudio.amplitudeRef}
-          customHostPoses={customHostPoses}
-          onChangeStage={(next) => {
-            sceneAudio.stop();
-            setCookStage(next);
-          }}
-          onChangeStepIndex={setStepIndex}
           onSelectVessel={setSelectedVesselId}
           onChangeServings={setServings}
           onApplyAlternative={handleApplyAlternative}
-          onPlayCurrentVoice={handlePlayCurrentVoice}
-          onStopVoice={sceneAudio.stop}
+          onPlaySceneNarration={handlePlaySceneNarration}
+          onPauseAudio={sceneAudio.pause}
+          onResumeAudio={sceneAudio.resume}
+          onStopAudio={sceneAudio.stop}
           onToggleMute={sceneAudio.toggleMute}
+          onSetPlaybackSpeed={sceneAudio.setPlaybackSpeed}
           onPlayChime={sceneAudio.playKitchenChime}
           onOpenAudioModal={() => setIsAudioModalOpen(true)}
           onExit={handleGoHome}
+          onCookAnother={() => scrollToSection('verified-dishes')}
         />
       ) : (
         <div className="flex min-h-screen flex-col bg-[#FAF6F0] text-[#201612]">

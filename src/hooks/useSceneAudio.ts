@@ -33,6 +33,7 @@ export interface SceneAudioHookState {
   replay: () => void;
   toggleMute: () => void;
   toggleSfxMute: () => void;
+  setPlaybackSpeed: (speed: number) => void;
   playKitchenChime: (kind?: 'step_done' | 'verdict_ready' | 'verdict_wait' | 'dish_ready') => void;
   stop: () => void;
 }
@@ -211,6 +212,10 @@ export function useSceneAudio(): SceneAudioHookState {
     });
   }, []);
 
+  const setPlaybackSpeed = useCallback((speed: number) => {
+    audioController.setPlaybackSpeed(speed);
+  }, []);
+
   const playKitchenChime = useCallback(
     (kind: 'step_done' | 'verdict_ready' | 'verdict_wait' | 'dish_ready' = 'step_done') => {
       audioController.playKitchenChime(kind);
@@ -237,6 +242,7 @@ export function useSceneAudio(): SceneAudioHookState {
     replay,
     toggleMute,
     toggleSfxMute,
+    setPlaybackSpeed,
     playKitchenChime,
     stop,
   };

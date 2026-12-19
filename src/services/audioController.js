@@ -153,6 +153,9 @@ class AndaazAudioController {
     this.sfxMuted = false;
     this.usingAudioEl = false;
     this.usingSpeech = false;
+    this.playbackSpeed = 1;
+    this.elapsedBeforePauseMs = 0;
+    this.clauseProgressFloor = 0;
     this.timelineStart = 0;
     this.timelineDuration = 8000;
     this.listeners = new Set();
@@ -329,6 +332,9 @@ class AndaazAudioController {
     this.sessionId += 1;
     this.clearTimers();
     this.resetLipSync();
+    this.elapsedBeforePauseMs = 0;
+    this.clauseProgressFloor = 0;
+    this.timelineStart = 0;
     if (this.audioEl) {
       this.audioEl.pause();
       try {
@@ -355,6 +361,14 @@ class AndaazAudioController {
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
+    }
+  }
+
+  setPlaybackSpeed(speed) {
+    const clean = Math.max(0.5, Math.min(2, Number(speed) || 1));
+    this.playbackSpeed = clean;
+    if (this.audioEl) {
+      this.audioEl.playbackRate = clean;
     }
   }
 
@@ -433,8 +447,12 @@ class AndaazAudioController {
     return { amplitude: rms, viseme: nextViseme };
   }
 
-  startWavePulse(activeSession, fallbackDurationMs, callbacks) {
+  startWavePulse(activeSession, fallbackDurationMs, callbacks, preserveElapsed = false) {
     this.clearTimers();
+    if (!preserveElapsed) {
+      this.elapsedBeforePauseMs = 0;
+      this.clauseProgressFloor = 0;
+    }
     this.timelineStart = performance.now();
     this.timelineDuration = Math.max(2500, fallbackDurationMs || 8000);
 
@@ -524,12 +542,18 @@ class AndaazAudioController {
           this.currentAmplitude = smoothAmp;
           emitFrame(smoothAmp, v, this.currentEmphasize);
         }
+        // Smooth progress tracking synced with real clause progress floor & pause/speed state
+        const totalElapsedMs =
+          this.elapsedBeforePauseMs + (nowMs - this.timelineStart) * (this.playbackSpeed || 1);
+        const estRatio = Math.min(0.97, totalElapsedMs / Math.max(1000, this.timelineDuration));
+        callbacks.onProgress?.(Math.max(this.clauseProgressFloor || 0, estRatio));
         this.rafId = window.requestAnimationFrame(tick);
         return;
       }
 
       // Mode C: Silent timeline fallback (muted)
-      const elapsed = nowMs - this.timelineStart;
+      const elapsed =
+        this.elapsedBeforePauseMs + (nowMs - this.timelineStart) * (this.playbackSpeed || 1);
       const ratio = Math.min(1, elapsed / this.timelineDuration);
       callbacks.onProgress?.(ratio);
       emitFrame(0, 'rest', false);
@@ -555,6 +579,7 @@ class AndaazAudioController {
       if (withCors) audio.crossOrigin = 'anonymous';
       audio.src = url;
       audio.muted = this.muted;
+      audio.playbackRate = this.playbackSpeed || 1;
       audio.preload = 'auto';
       this.audioEl = audio;
       this.usingAudioEl = true;
@@ -767,7 +792,8 @@ class AndaazAudioController {
       for (let i = 0; i < clauses.length; i++) {
         if (this.sessionId !== activeSession || this.muted) break;
         const { text: clause, pauseMs } = clauses[i];
-        onProgress?.(Math.min(0.96, completedChars / totalChars));
+        this.clauseProgressFloor = Math.min(0.96, completedChars / totalChars);
+        onProgress?.(this.clauseProgressFloor);
 
         // Seed syllable cadence right on the shared rAF clock (zero setInterval timers)
         const words = clause.split(/\s+/).filter(Boolean);
@@ -791,7 +817,7 @@ class AndaazAudioController {
           const utter = new SpeechSynthesisUtterance(clause);
           utter.voice = chosen;
           utter.lang = isHindi ? 'hi-IN' : chosen.lang || 'en-IN';
-          utter.rate = speechRate || 0.94;
+          utter.rate = Math.max(0.65, Math.min(1.65, (speechRate || 0.94) * (this.playbackSpeed || 1)));
           utter.pitch = 1.02;
           utter.volume = 1.0;
 
@@ -890,6 +916,11 @@ class AndaazAudioController {
   }
 
   pause() {
+    if (this.timelineStart > 0) {
+      this.elapsedBeforePauseMs +=
+        (performance.now() - this.timelineStart) * (this.playbackSpeed || 1);
+      this.timelineStart = 0;
+    }
     this.clearTimers();
     this.inSpeechSilence = true;
     this.currentViseme = 'rest';
@@ -908,15 +939,19 @@ class AndaazAudioController {
     this.inSpeechSilence = false;
     if (this.usingAudioEl && this.audioEl) {
       void this.audioEl.play();
-      this.startWavePulse(activeSession, this.timelineDuration, callbacks);
+      this.startWavePulse(activeSession, this.timelineDuration, callbacks, true);
       return true;
     }
     if (this.usingSpeech && typeof window !== 'undefined' && 'speechSynthesis' in window) {
       if (window.speechSynthesis.paused) {
         window.speechSynthesis.resume();
-        this.startWavePulse(activeSession, this.timelineDuration, callbacks);
+        this.startWavePulse(activeSession, this.timelineDuration, callbacks, true);
         return true;
       }
+    }
+    if (!this.usingAudioEl && !this.usingSpeech && this.elapsedBeforePauseMs > 0) {
+      this.startWavePulse(activeSession, this.timelineDuration, callbacks, true);
+      return true;
     }
     return false;
   }

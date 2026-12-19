@@ -1,5 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { getVaultPhotoSync, resolveRealMedia } from '../../services/mediaResolver';
+import {
+  getCategoryFallbackPhoto,
+  getVaultPhotoSync,
+  resolveRealMedia,
+} from '../../services/mediaResolver';
 import { AwsConfigState, MediaAsset } from '../../types/cooking';
 
 interface RealPhotoPiPProps {
@@ -31,6 +35,8 @@ export const RealPhotoPiP: React.FC<RealPhotoPiPProps> = ({
   const [asset, setAsset] = useState<MediaAsset | null>(() => {
     const direct = getVaultPhotoSync(imageKey, awsConfig.cloudFrontMediaUrl);
     if (direct && !awsConfig.cloudFrontMediaUrl) return direct as MediaAsset;
+    const catHit = getCategoryFallbackPhoto(`${imageKey} ${searchQuery} ${alt}`);
+    if (catHit?.url) return catHit as MediaAsset;
     if (parentIngredientKey) {
       const parent = getVaultPhotoSync(parentIngredientKey, '');
       if (parent) return parent as MediaAsset;
@@ -42,6 +48,16 @@ export const RealPhotoPiP: React.FC<RealPhotoPiPProps> = ({
   useEffect(() => {
     let active = true;
     setLoadFailed(false);
+    // Sync immediate hit so thumbnail changes never flash blank while fetching
+    const instant = getVaultPhotoSync(imageKey, awsConfig.cloudFrontMediaUrl);
+    if (instant && !awsConfig.cloudFrontMediaUrl) {
+      setAsset(instant as MediaAsset);
+      return () => {
+        active = false;
+      };
+    }
+    setAsset(getCategoryFallbackPhoto(`${imageKey} ${searchQuery} ${alt}`) as MediaAsset);
+
     void resolveRealMedia({
       imageKey,
       searchQuery,
@@ -53,16 +69,13 @@ export const RealPhotoPiP: React.FC<RealPhotoPiPProps> = ({
     return () => {
       active = false;
     };
-  }, [imageKey, searchQuery, parentIngredientKey, awsConfig]);
+  }, [imageKey, searchQuery, parentIngredientKey, alt, awsConfig]);
 
-  // If image failed, fall back silently to a real parent/category photo or hide cleanly (no grey box!)
-  const fallbackParent =
-    parentIngredientKey && loadFailed
-      ? (getVaultPhotoSync(parentIngredientKey, '') as MediaAsset | null)
-      : null;
-
-  const finalUrl = loadFailed ? fallbackParent?.url : asset?.url;
-  if (!finalUrl) return null;
+  // If image failed, fall back seamlessly to category-matched real local photo (zero blank white gaps!)
+  const catFallback = loadFailed
+    ? (getCategoryFallbackPhoto(`${imageKey} ${searchQuery} ${alt}`) as MediaAsset)
+    : null;
+  const finalUrl = loadFailed ? catFallback?.url || '/photos/indian-cuisine.jpg' : asset?.url || '/photos/indian-cuisine.jpg';
 
   return (
     <figure

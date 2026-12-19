@@ -1,4 +1,5 @@
 import seedRecipes from '../data/seedRecipes.json';
+import { matchClassicRecipe } from '../data/classicRecipes';
 
 /**
  * 3-Tier Never-Fail Recipe Engine (`src/services/recipeApi.js`):
@@ -301,6 +302,10 @@ function matchSeedRecipe(query) {
   if (q === 'masala chai' || q === 'chai' || q === 'tea' || q.includes('masala chai') || q.includes('adrak chai')) {
     return getMasalaChaiSeed();
   }
+
+  const classicHit = matchClassicRecipe(q);
+  if (classicHit) return classicHit;
+
   return null;
 }
 
