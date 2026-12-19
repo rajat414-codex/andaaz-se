@@ -17,6 +17,7 @@ import {
   Play,
   Repeat2,
   RotateCcw,
+  Search,
   Sparkles,
   Subtitles,
   Timer,
@@ -30,16 +31,21 @@ import {
   CookingStep,
   DishRecipe,
   IngredientAlternative,
+  VisemeType,
 } from '../../types/cooking';
 import { BartanVessel, formatPairedMeasure, VesselId } from '../../utils/measurements';
 import { getCategoryFallbackPhoto, getVaultPhotoSync } from '../../services/mediaResolver';
 import { RealPhotoPiP } from '../media/RealPhotoPiP';
 import { MeraBartanBar } from '../player/MeraBartanBar';
 import { CheckMyPanOverlay } from '../player/CheckMyPanOverlay';
+import { HostCharacter } from '../HostCharacter';
 import { BrandMark } from './BrandMark';
 
 interface TutorialVideoPlayerProps {
+  mode: 'idle' | 'active';
   recipe: DishRecipe;
+  quickPickDishes: DishRecipe[];
+  isGenerating: boolean;
   selectedVessel: BartanVessel;
   servings: number;
   awsConfig: AwsConfigState;
@@ -50,6 +56,11 @@ interface TutorialVideoPlayerProps {
   audioProgress: number;
   speechAmplitude: number;
   activeVoiceName: string;
+  visemeRef: React.MutableRefObject<VisemeType>;
+  amplitudeRef: React.MutableRefObject<number>;
+  customHostPoses: Record<string, string>;
+  onStartDish: (query: string) => Promise<void>;
+  onOpenDish: (dish: DishRecipe) => void;
   onSelectVessel: (id: VesselId) => void;
   onChangeServings: (next: number) => void;
   onApplyAlternative: (ingId: string, alt: IngredientAlternative, speak?: boolean) => void;
@@ -69,7 +80,6 @@ interface TutorialVideoPlayerProps {
   onPlayChime: (kind?: 'step_done' | 'verdict_ready' | 'verdict_wait' | 'dish_ready') => void;
   onOpenAudioModal: () => void;
   onExit: () => void;
-  onCookAnother?: () => void;
 }
 
 type ChapterKind = 'intro' | 'ingredients' | 'step' | 'serve';
@@ -92,8 +102,29 @@ function fmtClock(ms: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+function getPrepMinutes(r: DishRecipe): number {
+  return r.prepMinutes || parseInt(r.prepTime, 10) || 20;
+}
+
+function getStudioGradient(recipe: DishRecipe): string {
+  const id = (recipe.id || '').toLowerCase();
+  if (/khichdi|jeera|saag|dal/.test(id)) {
+    // Soft warm sage-olive studio backdrop
+    return 'radial-gradient(ellipse 68% 72% at 50% 42%, #445946 0%, #2B3B2E 52%, #1C261E 100%)';
+  }
+  if (/coffee|chai|halwa/.test(id)) {
+    // Warm roasted espresso-amber studio backdrop
+    return 'radial-gradient(ellipse 68% 72% at 50% 42%, #5D3C27 0%, #3B2518 54%, #22150E 100%)';
+  }
+  // Muted terracotta-sand studio backdrop
+  return 'radial-gradient(ellipse 68% 72% at 50% 42%, #633829 0%, #3E2219 54%, #23140F 100%)';
+}
+
 export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
+  mode,
   recipe,
+  quickPickDishes,
+  isGenerating,
   selectedVessel,
   servings,
   awsConfig,
@@ -104,6 +135,11 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
   audioProgress,
   speechAmplitude,
   activeVoiceName,
+  visemeRef,
+  amplitudeRef,
+  customHostPoses,
+  onStartDish,
+  onOpenDish,
   onSelectVessel,
   onChangeServings,
   onApplyAlternative,
@@ -116,17 +152,20 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
   onPlayChime,
   onOpenAudioModal,
   onExit,
-  onCookAnother,
 }) => {
   const playerWrapperRef = useRef<HTMLDivElement | null>(null);
 
+  // Idle input state
+  const [dishInput, setDishInput] = useState('');
+  const [hoveredIdleDishId, setHoveredIdleDishId] = useState<string | null>(null);
+
+  // Active player timeline & UI state
   const [chapterIndex, setChapterIndex] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(false);
   const [autoAdvance, setAutoAdvance] = useState(true);
   const [playbackSpeed, setPlaybackSpeedState] = useState<0.75 | 1 | 1.25>(1);
   const [subtitleMode, setSubtitleMode] = useState<'both' | 'hi' | 'en'>('both');
   const [playerMode, setPlayerMode] = useState<'guided' | 'youtube'>('guided');
-  const [isTheater, setIsTheater] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isCheckPanOpen, setIsCheckPanOpen] = useState(false);
@@ -134,17 +173,18 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
   const [hoveredChapter, setHoveredChapter] = useState<Chapter | null>(null);
   const [hoverX, setHoverX] = useState(0);
 
-  // Track active highlighted ingredient during Scene 1 & checklist ticks
+  // Scene 1 active ingredient & host gesture target
   const [manualIngId, setManualIngId] = useState<string | null>(null);
+  const [hostGestureTarget, setHostGestureTarget] = useState<'auto' | 'point_left' | 'point_right'>('auto');
   const [checkedIngs, setCheckedIngs] = useState<Record<string, boolean>>({});
 
-  // Independent mini-timer inside Step 2..N
+  // Independent mini step timer inside Scene 2..N
   const [stepTimerSec, setStepTimerSec] = useState(180);
   const [stepTimerRunning, setStepTimerRunning] = useState(false);
 
-  // Local smooth progress for non-audio chapters (Scene 0 intro, final Serve)
+  // Local smooth progress strictly for Scene 0 (Intro) & final Serve card
   const [localChapterProgress, setLocalChapterProgress] = useState(0);
-  const introTimerRef = useRef<number | null>(null);
+  const timerRef = useRef<number | null>(null);
   const autoAdvancedForChapterRef = useRef<number>(-1);
   const prevChapterRef = useRef<number>(-1);
 
@@ -159,7 +199,7 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
         kind: 'intro',
         shortLabel: 'Intro',
         title: `${recipe.name} — Intro`,
-        durationMs: 3600,
+        durationMs: 3200,
       },
       {
         id: 'ingredients',
@@ -167,7 +207,7 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
         kind: 'ingredients',
         shortLabel: 'Ingredients',
         title: 'Ingredients & Smart Swaps',
-        durationMs: Math.max(11500, recipe.ingredients.length * 2200),
+        durationMs: Math.max(12000, recipe.ingredients.length * 2200),
       },
     ];
     recipe.steps.forEach((st, idx) => {
@@ -210,23 +250,37 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
 
   const activeChapter = chapters[chapterIndex] || chapters[0];
 
-  // Reset player cleanly when dish changes
+  // Switch cleanly when entering/exiting active mode or changing dish
   useEffect(() => {
+    if (mode === 'idle') {
+      setIsPlaying(false);
+      setIsCheckPanOpen(false);
+      setIsDrawerOpen(false);
+      setPlayerMode('guided');
+      setChapterIndex(0);
+      setLocalChapterProgress(0);
+      onStopAudio();
+      prevChapterRef.current = -1;
+      autoAdvancedForChapterRef.current = -1;
+      return;
+    }
     setChapterIndex(0);
     setLocalChapterProgress(0);
     setManualIngId(null);
-    setIsPlaying(true);
+    setHostGestureTarget('auto');
     setPlayerMode('guided');
     setIsCheckPanOpen(false);
+    setIsPlaying(true);
     autoAdvancedForChapterRef.current = -1;
     prevChapterRef.current = -1;
-  }, [recipe.id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, recipe.id]);
 
   // Reset step mini-timer on step switch
   useEffect(() => {
     if (activeChapter.kind === 'step' && activeChapter.step) {
-      const sensibleMins = Math.max(60, Math.round((activeChapter.step.durationMs || 8000) / 1000) * 20);
-      setStepTimerSec(sensibleMins);
+      const sensibleSec = Math.max(60, Math.round((activeChapter.step.durationMs || 8000) / 1000) * 20);
+      setStepTimerSec(sensibleSec);
       setStepTimerRunning(false);
     }
   }, [activeChapter.id, activeChapter.kind, activeChapter.step]);
@@ -257,8 +311,10 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
     (nextIdx: number, playImmediately = true) => {
       const clamped = Math.max(0, Math.min(chapters.length - 1, nextIdx));
       autoAdvancedForChapterRef.current = -1;
+      prevChapterRef.current = -1;
       setLocalChapterProgress(0);
       setManualIngId(null);
+      setHostGestureTarget('auto');
       setIsCheckPanOpen(false);
       setChapterIndex(clamped);
       setIsPlaying(playImmediately);
@@ -269,7 +325,7 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
     [chapters.length, onStopAudio]
   );
 
-  // Trigger chapter narration or timed Scene 0 / Serve animation
+  // Trigger narration or timed Scene 0 / Serve animation
   const triggerChapterPlayback = useCallback(
     (ch: Chapter) => {
       if (ch.kind === 'intro' || ch.kind === 'serve') {
@@ -323,22 +379,19 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
     [autoAdvance, chapters.length, onPlayChime, onPlaySceneNarration, onStopAudio, recipe]
   );
 
-  // Start chapter whenever chapterIndex changes while playing (and clean up on unmount)
+  // Fire playback strictly on active chapter transition
   useEffect(() => {
-    if (playerMode !== 'guided') {
-      onStopAudio();
-      return;
-    }
-    if (!isPlaying) return;
+    if (mode !== 'active' || playerMode !== 'guided' || !isPlaying) return;
     if (prevChapterRef.current === chapterIndex) return;
     prevChapterRef.current = chapterIndex;
     triggerChapterPlayback(activeChapter);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeChapter, chapterIndex, isPlaying, playerMode]);
+  }, [activeChapter, chapterIndex, isPlaying, mode, playerMode]);
 
+  // Cleanup audio & timers on unmount
   useEffect(() => {
     return () => {
-      if (introTimerRef.current) window.clearInterval(introTimerRef.current);
+      if (timerRef.current) window.clearInterval(timerRef.current);
       onStopAudio();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -346,11 +399,12 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
 
   // Local timer loop strictly for Scene 0 (Intro) & final Serve card
   useEffect(() => {
-    if (introTimerRef.current) {
-      window.clearInterval(introTimerRef.current);
-      introTimerRef.current = null;
+    if (timerRef.current) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
     }
     if (
+      mode !== 'active' ||
       playerMode !== 'guided' ||
       !isPlaying ||
       (activeChapter.kind !== 'intro' && activeChapter.kind !== 'serve')
@@ -360,15 +414,15 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
 
     const tickMs = 50;
     const stepDelta = (tickMs * playbackSpeed) / activeChapter.durationMs;
-    introTimerRef.current = window.setInterval(() => {
+    timerRef.current = window.setInterval(() => {
       setLocalChapterProgress((prev) => {
         const next = Math.min(1, prev + stepDelta);
         if (next >= 1) {
-          if (introTimerRef.current) window.clearInterval(introTimerRef.current);
+          if (timerRef.current) window.clearInterval(timerRef.current);
           if (activeChapter.kind === 'intro' && autoAdvance) {
             window.setTimeout(() => {
               setChapterIndex((curr) => (curr === 0 ? 1 : curr));
-            }, 80);
+            }, 60);
           } else if (activeChapter.kind === 'serve') {
             setIsPlaying(false);
           }
@@ -378,12 +432,12 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
     }, tickMs);
 
     return () => {
-      if (introTimerRef.current) {
-        window.clearInterval(introTimerRef.current);
-        introTimerRef.current = null;
+      if (timerRef.current) {
+        window.clearInterval(timerRef.current);
+        timerRef.current = null;
       }
     };
-  }, [activeChapter.durationMs, activeChapter.kind, autoAdvance, isPlaying, playbackSpeed, playerMode]);
+  }, [activeChapter.durationMs, activeChapter.kind, autoAdvance, isPlaying, mode, playbackSpeed, playerMode]);
 
   const effectiveChapterProgress =
     activeChapter.kind === 'intro' || activeChapter.kind === 'serve'
@@ -394,7 +448,7 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
     (chapterStartMs[chapterIndex] || 0) +
     effectiveChapterProgress * activeChapter.durationMs;
 
-  // Determine which ingredient is actively spoken/highlighted during Scene 1
+  // Determine active highlighted ingredient during Scene 1
   const syncedIngIdx = useMemo(() => {
     if (activeChapter.kind !== 'ingredients') return 0;
     const count = Math.max(1, recipe.ingredients.length);
@@ -406,8 +460,26 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
   const focusedIngredient =
     recipe.ingredients.find((i) => i.id === activeIngId) || recipe.ingredients[0];
 
-  // Resolve full-bleed real stage background photograph (always real, zero blank boxes)
-  const bgPhotoUrl = useMemo(() => {
+  // Calmly guide host gesture toward ingredients early, then swaps mid-way
+  const effectiveHostGesture: 'auto' | 'point_left' | 'point_right' = useMemo(() => {
+    if (activeChapter.kind === 'step') return 'auto';
+    if (hostGestureTarget !== 'auto') return hostGestureTarget;
+    if (activeChapter.kind === 'ingredients') {
+      return effectiveChapterProgress > 0.55 ? 'point_right' : 'point_left';
+    }
+    return 'auto';
+  }, [activeChapter.kind, effectiveChapterProgress, hostGestureTarget]);
+
+  // Idle featured dish preview
+  const idleDish =
+    quickPickDishes.find((d) => d.id === hoveredIdleDishId) || quickPickDishes[0] || recipe;
+  const idleHeroPhoto = useMemo(() => {
+    const hit = getVaultPhotoSync(idleDish.heroImageKey, awsConfig.cloudFrontMediaUrl);
+    return hit?.url || getCategoryFallbackPhoto(idleDish.name).url || '/photos/gajar-ka-halwa-bowl.jpg';
+  }, [awsConfig.cloudFrontMediaUrl, idleDish.heroImageKey, idleDish.name]);
+
+  // Active full-bleed real cooking-stage photo
+  const stagePhotoUrl = useMemo(() => {
     const key =
       activeChapter.kind === 'step' && activeChapter.step
         ? activeChapter.step.imageKey
@@ -418,12 +490,9 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
         : recipe.imageSearchQuery;
     const vault = getVaultPhotoSync(key, awsConfig.cloudFrontMediaUrl);
     if (vault?.url && !awsConfig.cloudFrontMediaUrl) return vault.url;
-    const heroVault = getVaultPhotoSync(recipe.heroImageKey, '');
-    if (heroVault?.url && activeChapter.kind !== 'step') return heroVault.url;
     return getCategoryFallbackPhoto(`${key} ${query}`).url || '/photos/indian-cuisine.jpg';
   }, [activeChapter, awsConfig.cloudFrontMediaUrl, recipe.heroImageKey, recipe.imageSearchQuery]);
 
-  // Active subtitle lines for current chapter
   const subtitleLines = useMemo(() => {
     if (activeChapter.kind === 'intro') {
       return {
@@ -462,9 +531,7 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
     } else {
       setIsPlaying(true);
       if (activeChapter.kind === 'intro' || activeChapter.kind === 'serve') {
-        if (localChapterProgress >= 0.99) {
-          setLocalChapterProgress(0);
-        }
+        if (localChapterProgress >= 0.99) setLocalChapterProgress(0);
       } else if (isAudioPlaying || audioProgress > 0.02) {
         onResumeAudio();
       } else {
@@ -493,10 +560,17 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
     const el = playerWrapperRef.current;
     if (!el) return;
     if (!document.fullscreenElement) {
-      void el.requestFullscreen?.().catch(() => setIsTheater((v) => !v));
+      void el.requestFullscreen?.();
     } else {
       void document.exitFullscreen?.();
     }
+  };
+
+  const handleIdleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = dishInput.trim();
+    if (!clean) return;
+    void onStartDish(clean);
   };
 
   const activeStep = activeChapter.kind === 'step' ? activeChapter.step : recipe.steps[0];
@@ -527,64 +601,77 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
       ? 'AWS Lambda Live'
       : 'Verified Recipe';
 
+  const studioGradient = getStudioGradient(recipe);
   const ytSearchQuery = encodeURIComponent(`${recipe.name} recipe hindi`);
   const ytSearchUrl = `https://www.youtube.com/results?search_query=${ytSearchQuery}`;
   const ytEmbedUrl = `https://www.youtube-nocookie.com/embed?listType=search&list=${ytSearchQuery}&rel=0`;
 
   return (
     <div className="flex min-h-screen flex-col bg-[#FAF6F0] text-[#201612]">
-      {/* TOP SLIM BAR (Outside/Above Player) */}
+      {/* SLIM SINGLE-SCREEN TOP STRIP */}
       <header className="sticky top-0 z-30 border-b border-[#E6DDD2] bg-[#FAF6F0]/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 sm:px-6">
+        <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-2.5 px-4 py-2 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
-            <BrandMark showHindi={false} onClick={onExit} />
-            <div className="hidden h-6 w-px bg-[#E6DDD2] sm:block" />
-            <div className="flex min-w-0 items-center gap-2">
-              <h1 className="font-editorial truncate text-[17px] font-semibold text-[#201612] sm:text-[19px]">
-                {recipe.name}
-              </h1>
-              <span className="hidden shrink-0 rounded-full bg-[#F4ECE2] px-2 py-0.5 text-[10px] font-semibold text-[#6F5E52] md:inline">
-                {sourceBadge}
-              </span>
-            </div>
+            <BrandMark showHindi={mode === 'idle'} onClick={onExit} />
+            {mode === 'active' && (
+              <>
+                <div className="hidden h-5 w-px bg-[#E6DDD2] sm:block" />
+                <div className="flex min-w-0 items-center gap-2">
+                  <h1 className="font-editorial truncate text-[17px] font-semibold text-[#201612] sm:text-[19px]">
+                    {recipe.name}
+                  </h1>
+                  <span className="hidden shrink-0 rounded-full bg-[#F4ECE2] px-2 py-0.5 text-[10px] font-semibold text-[#6F5E52] md:inline">
+                    {sourceBadge}
+                  </span>
+                </div>
+              </>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <MeraBartanBar
-              selectedVessel={selectedVessel}
-              servings={servings}
-              baseServings={recipe.baseServings}
-              awsConfig={awsConfig}
-              variant="light"
-              onSelectVessel={onSelectVessel}
-              onChangeServings={onChangeServings}
-            />
+            {mode === 'active' ? (
+              <>
+                <MeraBartanBar
+                  selectedVessel={selectedVessel}
+                  servings={servings}
+                  baseServings={recipe.baseServings}
+                  awsConfig={awsConfig}
+                  variant="light"
+                  onSelectVessel={onSelectVessel}
+                  onChangeServings={onChangeServings}
+                />
 
-            <button
-              type="button"
-              onClick={() => setIsDrawerOpen((o) => !o)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11.5px] font-semibold transition ${
-                isDrawerOpen
-                  ? 'border-[#264222] bg-[#264222] text-white'
-                  : 'border-[#E6DDD2] bg-[#FDFBF8] text-[#201612] hover:border-[#C65D3B]'
-              }`}
-            >
-              <List className="h-3.5 w-3.5" />
-              <span>Full List</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => setIsDrawerOpen((o) => !o)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11.5px] font-semibold transition ${
+                    isDrawerOpen
+                      ? 'border-[#264222] bg-[#264222] text-white'
+                      : 'border-[#E6DDD2] bg-[#FDFBF8] text-[#201612] hover:border-[#C65D3B]'
+                  }`}
+                >
+                  <List className="h-3.5 w-3.5" />
+                  <span>Full List</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setIsPlaying(false);
-                onPauseAudio();
-                setIsCheckPanOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#C65D3B] px-3 py-1.5 text-[11.5px] font-semibold text-white transition hover:bg-[#AE4B2C]"
-            >
-              <Camera className="h-3.5 w-3.5" />
-              <span>Check My Pan</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPlaying(false);
+                    onPauseAudio();
+                    setIsCheckPanOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#C65D3B] px-3 py-1.5 text-[11.5px] font-semibold text-white transition hover:bg-[#AE4B2C]"
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  <span>Check My Pan</span>
+                </button>
+              </>
+            ) : (
+              <span className="hidden text-[12px] font-medium text-[#6B5A4E] sm:inline">
+                Exact ml/g + Ghar Ka Naap · 100% Real Photos
+              </span>
+            )}
 
             <button
               type="button"
@@ -593,37 +680,95 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
               title={activeVoiceName}
             >
               <Mic className="h-3.5 w-3.5 text-[#C65D3B]" />
-              <span className="hidden xl:inline">Audio &amp; AWS</span>
+              <span className="hidden sm:inline">Audio &amp; AWS</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                onStopAudio();
-                onExit();
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6DDD2] bg-[#FDFBF8] px-3 py-1.5 text-[11.5px] font-semibold text-[#201612] hover:border-[#C65D3B]"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Exit</span>
-            </button>
+            {mode === 'active' && (
+              <button
+                type="button"
+                onClick={onExit}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6DDD2] bg-[#FDFBF8] px-3 py-1.5 text-[11.5px] font-semibold text-[#201612] hover:border-[#C65D3B]"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Exit</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
 
-      {/* CENTERED SINGLE-SCREEN 16:9 TUTORIAL VIDEO PLAYER */}
+      {/* SINGLE UNIFIED SCREEN STAGE: Expands smoothly from Idle (820px) → Theater Fit (1260px) */}
       <main className="flex flex-1 flex-col items-center justify-center px-3 py-3 sm:px-6 sm:py-4">
-        <div
+        <motion.div
+          layout
+          transition={{ type: 'spring', stiffness: 210, damping: 28 }}
           ref={playerWrapperRef}
-          className={`relative w-full overflow-hidden rounded-2xl border border-[#3B2A22]/55 bg-[#1B120D] shadow-[0_24px_60px_-20px_rgba(42,27,21,0.55)] transition-all duration-300 ${
-            isTheater || isFullscreen
-              ? 'max-w-[1440px] rounded-xl'
-              : 'max-w-[1160px]'
+          className={`relative w-full overflow-hidden rounded-2xl border border-[#3B2A22]/55 bg-[#1B120D] shadow-[0_22px_54px_-20px_rgba(42,27,21,0.52)] ${
+            mode === 'active'
+              ? 'max-w-[min(1260px,calc((100vh-96px)*16/9))]'
+              : 'max-w-[min(820px,calc((100vh-220px)*16/9))] min-w-[300px]'
           }`}
         >
-          {/* LOCKED 16:9 VIDEO STAGE */}
+          {/* LOCKED 16:9 VIDEO PLAYER FRAME */}
           <div className="relative aspect-video w-full overflow-hidden bg-[#1B120D]">
-            {playerMode === 'youtube' ? (
+            {/* ===================== IDLE PLAYER STATE (Does NOT auto-play) ===================== */}
+            {mode === 'idle' ? (
+              <div className="relative h-full w-full">
+                <img
+                  src={idleHeroPhoto}
+                  alt={idleDish.name}
+                  className="h-full w-full object-cover opacity-82 transition duration-500"
+                />
+                <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(24,15,10,0.34)_0%,rgba(18,10,7,0.82)_100%)]" />
+                <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#140C08]/95 to-transparent" />
+
+                <div className="absolute inset-0 flex flex-col items-center justify-center px-6 pb-8 text-center">
+                  <p className="text-[10.5px] font-bold tracking-[0.18em] text-[#F1A384] uppercase">
+                    No More Guesswork · Exact Metric + Household Units
+                  </p>
+                  <h1 className="font-editorial mt-2 text-[30px] leading-tight font-semibold text-[#FAF6F0] drop-shadow-[0_4px_16px_rgba(0,0,0,0.6)] sm:text-[44px]">
+                    Aaj kya banane ka mann hai?
+                  </h1>
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenDish(idleDish)}
+                    aria-label={`Play ${idleDish.name} tutorial`}
+                    className="group mt-5 flex h-16 w-16 items-center justify-center rounded-full bg-[#C65D3B] text-white shadow-[0_14px_34px_rgba(0,0,0,0.5)] ring-4 ring-[#FAF6F0]/22 transition hover:scale-105 hover:bg-[#AE4B2C]"
+                  >
+                    <Play className="h-7 w-7 translate-x-[2px] fill-current transition group-hover:scale-105" />
+                  </button>
+
+                  <p className="mt-3 text-[12.5px] font-medium text-[#F5DFC6]">
+                    Preview: <strong className="text-[#FFF8EE]">{idleDish.name}</strong> ·{' '}
+                    {getPrepMinutes(idleDish)} mins · Hindi voice + real photos
+                  </p>
+                </div>
+
+                {/* Minimal Non-Autoplaying Idle YouTube Chrome */}
+                <div className="absolute inset-x-0 bottom-0 px-4 pb-2.5">
+                  <div className="mb-2 h-1 w-full rounded-full bg-white/25" />
+                  <div className="flex items-center justify-between text-[11px] text-[#EADFD5]/90">
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => onOpenDish(idleDish)}
+                        className="hover:text-white"
+                        title="Play tutorial"
+                      >
+                        <Play className="h-4 w-4 fill-current" />
+                      </button>
+                      <Volume2 className="h-3.5 w-3.5 opacity-80" />
+                      <span className="tabular-nums">00:00 / Ready</span>
+                    </div>
+                    <span className="text-[10.5px] text-[#D8C7B7]">
+                      Type any dish below to begin
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ) : playerMode === 'youtube' ? (
+              /* ===================== REAL YOUTUBE REFERENCE EMBED ===================== */
               <div className="relative h-full w-full bg-[#120C09]">
                 <iframe
                   title={`${recipe.name} YouTube Tutorial`}
@@ -649,56 +794,81 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                       setIsPlaying(true);
                       prevChapterRef.current = -1;
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#264222] px-3.5 py-1.5 text-[11.5px] font-semibold text-white shadow-md hover:bg-[#1C3119]"
+                    className="rounded-full bg-[#264222] px-3.5 py-1.5 text-[11.5px] font-semibold text-white shadow-md hover:bg-[#1C3119]"
                   >
-                    <span>Back to Guided Tutorial</span>
+                    Back to Guided Tutorial
                   </button>
                 </div>
               </div>
             ) : (
+              /* ===================== ACTIVE GUIDED 16:9 TUTORIAL STAGE ===================== */
               <>
-                {/* Full-Bleed Animated Real Visual Background */}
+                {/* Layer 1: Mixed Non-White Aesthetic Studio Backdrop OR Real Cooking Photo */}
                 <AnimatePresence mode="wait">
-                  <motion.img
-                    key={`${activeChapter.id}-${bgPhotoUrl}`}
-                    src={bgPhotoUrl}
-                    alt={activeChapter.title}
-                    initial={{ opacity: 0.25 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0.2 }}
-                    transition={{ duration: 0.45, ease: 'easeOut' }}
-                    className={`absolute inset-0 h-full w-full object-cover ${
-                      isPlaying ? 'animate-ken-burns' : 'animate-ken-burns-paused'
-                    }`}
-                  />
+                  {activeChapter.kind === 'ingredients' ? (
+                    <motion.div
+                      key={`studio-${recipe.id}`}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.45 }}
+                      className="absolute inset-0"
+                      style={{ background: studioGradient }}
+                    >
+                      {/* Soft warm overhead studio key-light for host depth (no neon!) */}
+                      <div
+                        className="absolute inset-0"
+                        style={{
+                          background:
+                            'radial-gradient(circle at 50% 34%, rgba(255,232,198,0.14) 0%, transparent 56%)',
+                        }}
+                      />
+                    </motion.div>
+                  ) : (
+                    <motion.img
+                      key={`photo-${activeChapter.id}-${stagePhotoUrl}`}
+                      src={stagePhotoUrl}
+                      alt={activeChapter.title}
+                      initial={{ opacity: 0.25 }}
+                      animate={{ opacity: activeChapter.kind === 'step' ? 0.52 : 0.92 }}
+                      exit={{ opacity: 0.15 }}
+                      transition={{ duration: 0.48, ease: 'easeOut' }}
+                      className={`absolute inset-0 h-full w-full object-cover ${
+                        isPlaying ? 'animate-ken-burns' : 'animate-ken-burns-paused'
+                      }`}
+                    />
+                  )}
                 </AnimatePresence>
 
-                {/* Warm Studio Culinary Vignette & Side Text Scrims (Unboxed Legibility) */}
-                <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(24,15,10,0.18)_0%,rgba(22,13,9,0.72)_100%)]" />
-                <div className="pointer-events-none absolute inset-y-0 left-0 w-[44%] bg-gradient-to-r from-[#18100C]/88 via-[#18100C]/55 to-transparent" />
-                <div className="pointer-events-none absolute inset-y-0 right-0 w-[42%] bg-gradient-to-l from-[#18100C]/86 via-[#18100C]/50 to-transparent" />
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[40%] bg-gradient-to-t from-[#160E0A]/95 via-[#160E0A]/62 to-transparent" />
-
-                {/* Subtle Culinary Steam Shimmer during Active Cooking Steps */}
+                {/* Studio blend scrims for crystal-clear unboxed text */}
                 {activeChapter.kind === 'step' && (
-                  <div className="pointer-events-none absolute inset-x-0 bottom-[26%] flex justify-center gap-12 overflow-hidden">
-                    {[0, 1.8, 3.4].map((delaySec) => (
+                  <div
+                    className="pointer-events-none absolute inset-0 opacity-65"
+                    style={{ background: studioGradient }}
+                  />
+                )}
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[36%] bg-gradient-to-t from-[#160E0A]/96 via-[#160E0A]/58 to-transparent" />
+
+                {/* Subtle steam wisps during cooking steps */}
+                {activeChapter.kind === 'step' && (
+                  <div className="pointer-events-none absolute inset-x-0 bottom-[28%] flex justify-center gap-12 overflow-hidden">
+                    {[0, 1.9, 3.6].map((delaySec) => (
                       <div
                         key={delaySec}
                         style={{ animationDelay: `${delaySec}s` }}
-                        className="animate-steam h-28 w-20 rounded-full bg-[#FAF6F0]/22 blur-2xl"
+                        className="animate-steam h-28 w-20 rounded-full bg-[#FAF6F0]/20 blur-2xl"
                       />
                     ))}
                   </div>
                 )}
 
-                {/* TOP-LEFT & TOP-RIGHT IN-FRAME OVERLAYS */}
-                <div className="absolute inset-x-4 top-3 z-20 flex flex-wrap items-center justify-between gap-2 sm:inset-x-5 sm:top-3.5">
+                {/* TOP-LEFT & TOP-RIGHT IN-FRAME CONTROLS */}
+                <div className="absolute inset-x-4 top-3 z-20 flex flex-wrap items-center justify-between gap-2 sm:inset-x-5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1B120D]/72 px-3 py-1 text-[11px] font-semibold text-[#FAF6F0] ring-1 ring-white/15 backdrop-blur-sm">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1B120D]/68 px-3 py-1 text-[11px] font-semibold text-[#FAF6F0] ring-1 ring-white/15 backdrop-blur-sm">
                       <span className="h-1.5 w-1.5 rounded-full bg-[#C65D3B]" />
                       {activeChapter.kind === 'intro' && 'Intro'}
-                      {activeChapter.kind === 'ingredients' && 'Scene 1 · Ingredients & Swaps'}
+                      {activeChapter.kind === 'ingredients' && 'Scene 1 · Ingredients & Alternatives'}
                       {activeChapter.kind === 'step' && activeChapter.step &&
                         `Step ${activeChapter.step.stepNumber} of ${recipe.steps.length} · ${activeChapter.step.title}`}
                       {activeChapter.kind === 'serve' && 'Ready to Serve'}
@@ -711,14 +881,12 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                         className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 backdrop-blur-sm transition ${
                           stepTimerRunning
                             ? 'bg-[#C65D3B] text-white ring-[#DFB6A5]/40'
-                            : 'bg-[#1B120D]/72 text-[#FAF6F0] ring-white/15 hover:bg-[#2A1B15]'
+                            : 'bg-[#1B120D]/68 text-[#FAF6F0] ring-white/15 hover:bg-[#2A1B15]'
                         }`}
-                        title="Toggle step countdown timer"
+                        title="Toggle step timer"
                       >
                         <Timer className="h-3 w-3" />
-                        <span className="tabular-nums">
-                          {fmtClock(stepTimerSec * 1000)}
-                        </span>
+                        <span className="tabular-nums">{fmtClock(stepTimerSec * 1000)}</span>
                         {stepTimerRunning ? (
                           <Pause className="h-2.5 w-2.5" />
                         ) : (
@@ -729,7 +897,7 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                   </div>
 
                   {/* Mode Switcher: Guided Tutorial | Real YouTube Ref */}
-                  <div className="inline-flex items-center rounded-full bg-[#1B120D]/78 p-0.5 ring-1 ring-white/15 backdrop-blur-sm">
+                  <div className="inline-flex items-center rounded-full bg-[#1B120D]/72 p-0.5 ring-1 ring-white/15 backdrop-blur-sm">
                     <button
                       type="button"
                       onClick={() => setPlayerMode('guided')}
@@ -752,13 +920,31 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                   </div>
                 </div>
 
+                {/* CENTER GROUNDED HOST LAYER (Scene 1 & Scene 2 — Calm 3s Gesture Cooldown) */}
+                {(activeChapter.kind === 'ingredients' || activeChapter.kind === 'step') && (
+                  <div className="pointer-events-none absolute top-[52px] right-[28%] bottom-[88px] left-[28%] z-10 hidden md:flex">
+                    <HostCharacter
+                      scenePhase={
+                        activeChapter.kind === 'ingredients' ? 'scene1_intro' : 'scene2_cooking'
+                      }
+                      isPlaying={isPlaying}
+                      isMuted={isMuted}
+                      gestureMode={effectiveHostGesture}
+                      dimForAction={activeChapter.kind === 'step'}
+                      amplitudeRef={amplitudeRef}
+                      visemeRef={visemeRef}
+                      customPoseUrls={customHostPoses}
+                      onUploadClick={onOpenAudioModal}
+                    />
+                  </div>
+                )}
+
                 {/* ================= SCENE 0: INTRO TITLE CARD ================= */}
                 {activeChapter.kind === 'intro' && (
                   <div className="absolute inset-0 z-10 flex flex-col items-center justify-center px-6 pb-20 text-center">
                     <motion.p
                       initial={{ opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.4 }}
                       className="text-[11px] font-bold tracking-[0.2em] text-[#F1A384] uppercase"
                     >
                       ANDAAZ SE · EXACT + GHAR KA NAAP
@@ -766,49 +952,36 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                     <motion.h2
                       initial={{ opacity: 0, y: 12 }}
                       animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.45, delay: 0.08 }}
-                      className="font-editorial mt-2 text-[34px] leading-tight font-semibold text-[#FAF6F0] drop-shadow-[0_4px_18px_rgba(0,0,0,0.6)] sm:text-[54px]"
+                      transition={{ duration: 0.42, delay: 0.06 }}
+                      className="font-editorial mt-2 text-[34px] leading-tight font-semibold text-[#FAF6F0] drop-shadow-[0_4px_18px_rgba(0,0,0,0.62)] sm:text-[54px]"
                     >
                       {recipe.name}
                     </motion.h2>
-                    <motion.p
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      transition={{ delay: 0.16 }}
-                      className="font-hindi mt-1 text-[16px] text-[#F6E6D4] sm:text-[19px]"
-                    >
+                    <p className="font-hindi mt-1 text-[16px] text-[#F6E6D4] sm:text-[19px]">
                       {recipe.hindiName}
-                    </motion.p>
-                    <div className="mt-4 flex flex-wrap items-center justify-center gap-3 text-[12px] font-semibold text-[#FAF6F0]/90">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1B120D]/60 px-3 py-1 backdrop-blur-xs">
+                    </p>
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5 text-[12px] font-semibold text-[#FAF6F0]/92">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1B120D]/62 px-3 py-1 backdrop-blur-xs">
                         <Clock className="h-3.5 w-3.5 text-[#E8B15E]" />
-                        {recipe.prepMinutes || parseInt(recipe.prepTime, 10) || 20} mins
+                        {getPrepMinutes(recipe)} mins
                       </span>
-                      <span className="rounded-full bg-[#1B120D]/60 px-3 py-1 backdrop-blur-xs">
+                      <span className="rounded-full bg-[#1B120D]/62 px-3 py-1 backdrop-blur-xs">
                         {servings} servings · {selectedVessel.name}
                       </span>
-                      <span className="rounded-full bg-[#1B120D]/60 px-3 py-1 backdrop-blur-xs">
+                      <span className="rounded-full bg-[#1B120D]/62 px-3 py-1 backdrop-blur-xs">
                         {recipe.ingredients.length} ingredients · {recipe.steps.length} steps
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => advanceChapter(1, true)}
-                      className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#C65D3B] px-5 py-2 text-[13px] font-semibold text-white shadow-lg transition hover:bg-[#AE4B2C]"
-                    >
-                      <Play className="h-3.5 w-3.5 fill-current" />
-                      <span>Start Ingredients</span>
-                    </button>
                   </div>
                 )}
 
-                {/* ================= SCENE 1: FLOATING UNBOXED INGREDIENTS & SWAPS ================= */}
+                {/* ================= SCENE 1: UNBOXED LEFT INGREDIENTS + RIGHT ALTERNATIVES ================= */}
                 {activeChapter.kind === 'ingredients' && (
-                  <div className="absolute inset-x-4 top-13 bottom-24 z-10 grid grid-cols-1 gap-4 sm:inset-x-6 md:grid-cols-[1.15fr_0.85fr]">
-                    {/* LEFT: Unboxed Sequential Floating Ingredient Lines + Crisp 40px Real Thumbnails */}
-                    <div className="flex flex-col justify-center overflow-hidden pr-2">
+                  <>
+                    {/* LEFT LANE: Sequential Plain Floating Text + Crisp Real Thumbnails */}
+                    <div className="absolute top-14 bottom-24 left-[3%] z-20 flex w-[94%] flex-col justify-center overflow-hidden md:w-[27%]">
                       <p className="mb-1.5 text-[10px] font-bold tracking-[0.16em] text-[#E8B15E] uppercase drop-shadow">
-                        What You Need · {servings} Servings
+                        Ingredients · {servings} Servings
                       </p>
                       <ul className="space-y-1.5 overflow-y-auto pr-1">
                         {recipe.ingredients.map((ing, idx) => {
@@ -831,40 +1004,46 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                                 opacity: visible ? (isCurrent ? 1 : 0.78) : 0.28,
                                 x: 0,
                               }}
-                              transition={{ duration: 0.32 }}
+                              transition={{ duration: 0.3 }}
                             >
                               <button
                                 type="button"
-                                onMouseEnter={() => setManualIngId(ing.id)}
-                                onClick={() => setManualIngId(ing.id)}
-                                className={`flex w-full items-center gap-2.5 rounded-lg py-1 pr-2 text-left transition ${
-                                  isCurrent ? 'pl-1.5' : 'pl-0 hover:opacity-100'
-                                }`}
+                                onMouseEnter={() => {
+                                  setManualIngId(ing.id);
+                                  setHostGestureTarget('point_left');
+                                }}
+                                onClick={() => {
+                                  setManualIngId(ing.id);
+                                  setHostGestureTarget('point_left');
+                                }}
+                                className="flex w-full items-center gap-2 py-0.5 text-left"
                               >
-                                {isCurrent && (
-                                  <span className="h-7 w-[3px] shrink-0 rounded-full bg-[#E8B15E]" />
-                                )}
+                                <span
+                                  className={`h-6 w-[2.5px] shrink-0 rounded-full transition ${
+                                    isCurrent ? 'bg-[#E8B15E]' : 'bg-transparent'
+                                  }`}
+                                />
                                 <RealPhotoPiP
                                   imageKey={applied?.imageKey || ing.imageKey}
                                   searchQuery={applied?.imageSearchQuery || ing.imageSearchQuery}
                                   parentIngredientKey={recipe.heroImageKey}
                                   alt={applied ? applied.title : ing.name}
                                   awsConfig={awsConfig}
-                                  className={`h-9 w-9 shrink-0 rounded-lg sm:h-10 sm:w-10 ${
-                                    isCurrent ? 'border-[#E8B15E]/90 ring-1 ring-[#E8B15E]/40' : 'border-white/30'
+                                  className={`h-9 w-9 shrink-0 rounded-lg ${
+                                    isCurrent ? 'border-[#E8B15E]/90 ring-1 ring-[#E8B15E]/40' : 'border-white/25'
                                   }`}
                                 />
-                                <div className="min-w-0 flex-1 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
+                                <div className="min-w-0 flex-1 drop-shadow-[0_1px_5px_rgba(0,0,0,0.85)]">
                                   <p
-                                    className={`truncate text-[12.5px] leading-tight sm:text-[13.5px] ${
-                                      isCurrent ? 'font-bold text-[#FFF7E6]' : 'font-semibold text-[#FAF6F0]/92'
+                                    className={`truncate text-[12px] leading-tight sm:text-[13px] ${
+                                      isCurrent ? 'font-bold text-[#FFF8EE]' : 'font-semibold text-[#FAF6F0]/90'
                                     }`}
                                   >
                                     {applied ? applied.title : ing.name}
                                   </p>
                                   <p
-                                    className={`truncate text-[11px] font-semibold sm:text-[11.5px] ${
-                                      isCurrent ? 'text-[#F5C56B]' : 'text-[#EADFD5]/90'
+                                    className={`truncate text-[10.5px] font-semibold sm:text-[11px] ${
+                                      isCurrent ? 'text-[#F5C56B]' : 'text-[#E6D7C8]/88'
                                     }`}
                                   >
                                     {calc.metric} · {calc.household}
@@ -877,15 +1056,15 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                       </ul>
                     </div>
 
-                    {/* RIGHT: Unboxed Floating Swap Cue Synced to Active/Hovered Ingredient */}
-                    <div className="hidden flex-col justify-center pl-4 text-right md:flex">
+                    {/* RIGHT LANE: Unboxed Floating Substitutes Synced to Active Ingredient */}
+                    <div className="absolute top-14 right-[3%] bottom-24 z-20 hidden w-[27%] flex-col justify-center text-right md:flex">
                       {focusedIngredient && focusedIngredient.alternatives[0] && (
                         <motion.div
                           key={focusedIngredient.id}
                           initial={{ opacity: 0, x: 10 }}
                           animate={{ opacity: 1, x: 0 }}
                           transition={{ duration: 0.28 }}
-                          className="ml-auto max-w-[330px] drop-shadow-[0_2px_8px_rgba(0,0,0,0.92)]"
+                          className="drop-shadow-[0_2px_8px_rgba(0,0,0,0.88)]"
                         >
                           <p className="inline-flex items-center justify-end gap-1.5 text-[10px] font-bold tracking-[0.16em] text-[#F1A384] uppercase">
                             <Repeat2 className="h-3 w-3" />
@@ -903,10 +1082,10 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                               <div key={alt.id} className="mt-2">
                                 <div className="flex items-center justify-end gap-2.5">
                                   <div>
-                                    <p className="font-editorial text-[19px] leading-snug font-semibold text-[#FFF7E6]">
+                                    <p className="font-editorial text-[18px] leading-snug font-semibold text-[#FFF8EE]">
                                       → {alt.title}
                                     </p>
-                                    <p className="text-[12px] font-semibold text-[#F5C56B]">
+                                    <p className="text-[11.5px] font-semibold text-[#F5C56B]">
                                       {altCalc.metric} · {altCalc.household}
                                     </p>
                                   </div>
@@ -916,15 +1095,18 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                                     parentIngredientKey={focusedIngredient.imageKey}
                                     alt={alt.title}
                                     awsConfig={awsConfig}
-                                    className="h-11 w-11 shrink-0 rounded-xl border-[#F5C56B]/60"
+                                    className="h-11 w-11 shrink-0 rounded-xl border-[#F5C56B]/55"
                                   />
                                 </div>
-                                <p className="mt-2 text-[12px] leading-relaxed text-[#FAF6F0]/90">
+                                <p className="mt-2 text-[11.5px] leading-relaxed text-[#FAF6F0]/90">
                                   {alt.stepAdaptation}
                                 </p>
                                 <button
                                   type="button"
-                                  onClick={() => onApplyAlternative(focusedIngredient.id, alt, true)}
+                                  onClick={() => {
+                                    setHostGestureTarget('point_right');
+                                    onApplyAlternative(focusedIngredient.id, alt, true);
+                                  }}
                                   className={`mt-2.5 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[11px] font-semibold transition ${
                                     isApplied
                                       ? 'bg-[#264222] text-white ring-1 ring-[#78A66E]'
@@ -940,14 +1122,14 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                         </motion.div>
                       )}
                     </div>
-                  </div>
+                  </>
                 )}
 
-                {/* ================= SCENE 2..N: DETAILED COOKING STEP OVERLAY ================= */}
+                {/* ================= SCENE 2..N: STEP-BY-STEP COOKING OVERLAY ================= */}
                 {activeChapter.kind === 'step' && activeChapter.step && (
-                  <div className="absolute inset-x-4 top-14 bottom-24 z-10 grid grid-cols-1 gap-4 sm:inset-x-6 md:grid-cols-[1fr_1fr]">
-                    {/* LEFT: Only Active Step's 1–3 Ingredients (Unboxed, Reflecting Active Swaps) */}
-                    <div className="flex flex-col justify-center">
+                  <>
+                    {/* LEFT LANE: Only Active Step's 1–3 Ingredients */}
+                    <div className="absolute top-14 bottom-24 left-[3%] z-20 flex w-[94%] flex-col justify-center md:w-[27%]">
                       <p className="text-[10px] font-bold tracking-[0.16em] text-[#E8B15E] uppercase drop-shadow">
                         Add in This Step
                       </p>
@@ -966,8 +1148,8 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                               key={ing.id}
                               initial={{ opacity: 0, x: -10 }}
                               animate={{ opacity: 1, x: 0 }}
-                              transition={{ duration: 0.3 }}
-                              className="flex items-center gap-3 drop-shadow-[0_2px_6px_rgba(0,0,0,0.92)]"
+                              transition={{ duration: 0.28 }}
+                              className="flex items-center gap-2.5 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]"
                             >
                               <RealPhotoPiP
                                 imageKey={applied?.imageKey || ing.imageKey}
@@ -975,10 +1157,10 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                                 parentIngredientKey={recipe.heroImageKey}
                                 alt={applied ? applied.title : ing.name}
                                 awsConfig={awsConfig}
-                                className="h-11 w-11 shrink-0 rounded-xl border-white/40"
+                                className="h-10 w-10 shrink-0 rounded-xl border-white/40"
                               />
                               <div className="min-w-0">
-                                <p className="truncate text-[13.5px] font-bold text-[#FFF8EE]">
+                                <p className="truncate text-[13px] font-bold text-[#FFF8EE]">
                                   {applied ? applied.title : ing.name}
                                   {applied && (
                                     <span className="ml-1.5 rounded-full bg-[#264222] px-1.5 py-0.5 text-[9px] font-semibold text-[#D6F0CE]">
@@ -986,7 +1168,7 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                                     </span>
                                   )}
                                 </p>
-                                <p className="text-[12px] font-semibold text-[#F5C56B]">
+                                <p className="text-[11.5px] font-semibold text-[#F5C56B]">
                                   {calc.metric} · {calc.household}
                                 </p>
                               </div>
@@ -996,37 +1178,43 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                       </ul>
                     </div>
 
-                    {/* RIGHT: Unboxed Visual Checkpoint + Check My Pan Trigger */}
-                    <div className="hidden flex-col items-end justify-center text-right md:flex">
-                      <div className="max-w-[330px] drop-shadow-[0_2px_8px_rgba(0,0,0,0.94)]">
-                        <p className="inline-flex items-center gap-1.5 text-[10px] font-bold tracking-[0.16em] text-[#F1A384] uppercase">
-                          <Eye className="h-3 w-3" />
-                          <span>Visual Checkpoint</span>
-                        </p>
-                        <p className="font-editorial mt-1.5 text-[20px] leading-snug font-semibold text-[#FFF8EE]">
-                          {activeChapter.step.visualCue.label}
-                        </p>
-                        <p className="font-hindi mt-1 text-[12px] text-[#F5DFC6]">
-                          {activeChapter.step.visualCue.hindiLabel}
-                        </p>
-                        <p className="mt-2 text-[11.5px] leading-relaxed text-[#EADFD5]/90">
-                          {activeChapter.step.visualCue.checkpointText}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsPlaying(false);
-                            onPauseAudio();
-                            setIsCheckPanOpen(true);
-                          }}
-                          className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#C65D3B] px-3.5 py-1.5 text-[11.5px] font-semibold text-white shadow-lg transition hover:bg-[#AE4B2C]"
-                        >
-                          <Camera className="h-3.5 w-3.5" />
-                          <span>Check My Pan</span>
-                        </button>
-                      </div>
+                    {/* RIGHT LANE: Crisp 16:10 Real Checkpoint Photo + Cue + Check My Pan */}
+                    <div className="absolute top-14 right-[3%] bottom-24 z-20 hidden w-[28%] flex-col items-end justify-center text-right md:flex">
+                      <p className="inline-flex items-center gap-1.5 text-[10px] font-bold tracking-[0.16em] text-[#F1A384] uppercase drop-shadow">
+                        <Eye className="h-3 w-3" />
+                        <span>Visual Checkpoint</span>
+                      </p>
+                      <RealPhotoPiP
+                        imageKey={activeChapter.step.imageKey}
+                        searchQuery={activeChapter.step.imageSearchQuery}
+                        parentIngredientKey={
+                          activeChapter.step.parentIngredientKey || recipe.heroImageKey
+                        }
+                        alt={activeChapter.step.title}
+                        awsConfig={awsConfig}
+                        className="mt-2 aspect-[16/10] w-full max-w-[260px] rounded-xl border-white/35 shadow-xl"
+                        showAttribution={true}
+                      />
+                      <p className="font-editorial mt-2 max-w-[260px] text-[15px] leading-snug font-semibold text-[#FFF8EE] drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
+                        {activeChapter.step.visualCue.label}
+                      </p>
+                      <p className="font-hindi mt-0.5 max-w-[260px] text-[11px] text-[#F5DFC6] drop-shadow">
+                        {activeChapter.step.visualCue.hindiLabel}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsPlaying(false);
+                          onPauseAudio();
+                          setIsCheckPanOpen(true);
+                        }}
+                        className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-[#C65D3B] px-3.5 py-1.5 text-[11px] font-semibold text-white shadow-lg transition hover:bg-[#AE4B2C]"
+                      >
+                        <Camera className="h-3 w-3" />
+                        <span>Check My Pan →</span>
+                      </button>
                     </div>
-                  </div>
+                  </>
                 )}
 
                 {/* ================= FINAL SERVE SCREEN ================= */}
@@ -1040,7 +1228,7 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                       Garma-garam taiyaar!
                     </h2>
                     <p className="mt-1.5 text-[14px] text-[#F5DFC6]">
-                      {recipe.name} ({servings} servings) is ready to plate and enjoy.
+                      {recipe.name} ({servings} servings) is ready to serve and enjoy.
                     </p>
                     <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
                       <button
@@ -1053,10 +1241,10 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={onCookAnother || onExit}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-[#FDFBF8] px-5 py-2 text-[13px] font-semibold text-[#201612] hover:bg-[#F4ECE2]"
+                        onClick={onExit}
+                        className="rounded-full bg-[#FDFBF8] px-5 py-2 text-[13px] font-semibold text-[#201612] hover:bg-[#F4ECE2]"
                       >
-                        <span>Cook Another Dish</span>
+                        Cook Another Dish
                       </button>
                     </div>
                   </div>
@@ -1065,8 +1253,8 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                 {/* ================= BOTTOM YOUTUBE-STYLE PLAYER CHROME ================= */}
                 <div className="absolute inset-x-0 bottom-0 z-20 flex flex-col px-3 pt-2 pb-2 sm:px-5 sm:pb-2.5">
                   {/* Live Subtitles Strip with Pulsing Waveform */}
-                  <div className="mb-2 flex items-end justify-center gap-2.5 px-2 text-center">
-                    <div className="inline-flex max-w-[92%] flex-col items-center rounded-lg bg-[#120C08]/72 px-3 py-1 backdrop-blur-xs">
+                  <div className="mb-2 flex items-end justify-center px-2 text-center">
+                    <div className="inline-flex max-w-[92%] flex-col items-center rounded-lg bg-[#120C08]/74 px-3 py-1 backdrop-blur-xs">
                       <div className="flex items-center gap-2">
                         <div className="flex h-3 items-end gap-[2px]">
                           {[0.55, 1, 0.72].map((mult, idx) => (
@@ -1084,20 +1272,20 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                           ))}
                         </div>
                         {(subtitleMode === 'both' || subtitleMode === 'hi') && (
-                          <p className="font-hindi line-clamp-1 text-[12px] font-medium text-[#FFF8EE] sm:text-[13.5px]">
+                          <p className="font-hindi line-clamp-1 text-[12px] font-medium text-[#FFF8EE] sm:text-[13px]">
                             {subtitleLines.hi}
                           </p>
                         )}
                       </div>
                       {(subtitleMode === 'both' || subtitleMode === 'en') && (
-                        <p className="line-clamp-1 text-[10.5px] text-[#E6D7C8] sm:text-[11.5px]">
+                        <p className="line-clamp-1 text-[10.5px] text-[#E6D7C8] sm:text-[11px]">
                           {subtitleLines.en}
                         </p>
                       )}
                     </div>
                   </div>
 
-                  {/* Interactive Chaptered Timeline Scrubber */}
+                  {/* Clickable Chaptered Terracotta Timeline Scrubber */}
                   <div
                     className="group/bar relative mb-2 flex h-3 cursor-pointer items-center gap-[3px]"
                     onMouseLeave={() => setHoveredChapter(null)}
@@ -1181,7 +1369,7 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                         type="button"
                         onClick={handleReplayScene}
                         className="rounded-lg p-1.5 text-[#FAF6F0]/90 hover:bg-white/10"
-                        title={audioBlocked ? 'Browser paused audio — click to replay' : 'Replay Scene'}
+                        title={audioBlocked ? 'Replay Scene Audio' : 'Replay Scene'}
                       >
                         <RotateCcw className={`h-3.5 w-3.5 ${audioBlocked ? 'text-[#F1A384]' : ''}`} />
                       </button>
@@ -1241,7 +1429,7 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                         type="button"
                         onClick={handleToggleFullscreen}
                         className="rounded-lg p-1.5 text-[#FAF6F0]/90 hover:bg-white/10"
-                        title={isFullscreen ? 'Exit Fullscreen' : 'Theater / Fullscreen'}
+                        title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
                       >
                         {isFullscreen ? (
                           <Minimize2 className="h-4 w-4" />
@@ -1255,12 +1443,75 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
               </>
             )}
           </div>
-        </div>
+        </motion.div>
+
+        {/* ===================== IDLE CONTROL BAR DIRECTLY BELOW 16:9 PLAYER ===================== */}
+        {mode === 'idle' && (
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3 }}
+            className="mt-4 w-full max-w-[820px]"
+          >
+            <form
+              onSubmit={handleIdleFormSubmit}
+              className="flex flex-col gap-2 rounded-2xl border border-[#E6DDD2] bg-[#FDFBF8] p-2 shadow-heirloom sm:flex-row sm:items-center"
+            >
+              <div className="flex flex-1 items-center gap-2.5 px-2.5">
+                <Search className="h-4 w-4 shrink-0 text-[#8A7A6F]" />
+                <input
+                  type="text"
+                  value={dishInput}
+                  onChange={(e) => setDishInput(e.target.value)}
+                  placeholder="Kya banana hai? e.g., Cold Coffee, Khichdi, Gajar ka Halwa, Paneer Tikka..."
+                  className="w-full bg-transparent py-2 text-[14px] text-[#201612] placeholder:text-[#96867B] focus:outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={isGenerating || !dishInput.trim()}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#264222] px-5 py-2.5 text-[13.5px] font-semibold text-white transition hover:bg-[#1C3119] disabled:opacity-60"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                <span>{isGenerating ? 'Preparing...' : 'Start / Generate'}</span>
+              </button>
+            </form>
+
+            {/* Compact Quick-Pick Chips with Real Circular Photos & Single-Source prepMinutes */}
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              {quickPickDishes.map((dish) => {
+                const thumb = getVaultPhotoSync(dish.heroImageKey, awsConfig.cloudFrontMediaUrl);
+                return (
+                  <button
+                    key={dish.id}
+                    type="button"
+                    onMouseEnter={() => setHoveredIdleDishId(dish.id)}
+                    onMouseLeave={() => setHoveredIdleDishId(null)}
+                    onClick={() => onOpenDish(dish)}
+                    className="group inline-flex items-center gap-2 rounded-full border border-[#E6DDD2] bg-[#FDFBF8] py-1 pr-3 pl-1 text-[12px] font-semibold text-[#201612] shadow-xs transition hover:-translate-y-0.5 hover:border-[#C65D3B] hover:bg-[#F8EBE4]/60"
+                  >
+                    {thumb?.url && (
+                      <img
+                        src={thumb.url}
+                        alt={dish.name}
+                        className="h-5.5 w-5.5 rounded-full object-cover ring-1 ring-[#E6DDD2]"
+                      />
+                    )}
+                    <span>{dish.name}</span>
+                    <span className="rounded-full bg-[#F4ECE2] px-1.5 py-0.5 text-[10px] font-bold text-[#C65D3B] tabular-nums">
+                      {getPrepMinutes(dish)}m
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </motion.div>
+        )}
       </main>
 
-      {/* OPTIONAL COLLAPSIBLE FULL-LIST SIDE DRAWER (Does NOT replace 16:9 player) */}
+      {/* OPTIONAL COLLAPSIBLE FULL-LIST SIDE DRAWER */}
       <AnimatePresence>
-        {isDrawerOpen && (
+        {isDrawerOpen && mode === 'active' && (
           <>
             <motion.div
               initial={{ opacity: 0 }}
@@ -1274,7 +1525,7 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ type: 'tween', duration: 0.24 }}
-              className="fixed top-0 right-0 z-50 flex h-full w-full max-w-[390px] flex-col border-l border-[#E6DDD2] bg-[#FAF6F0] shadow-2xl"
+              className="fixed top-0 right-0 z-50 flex h-full w-full max-w-[385px] flex-col border-l border-[#E6DDD2] bg-[#FAF6F0] shadow-2xl"
             >
               <div className="flex items-center justify-between border-b border-[#E6DDD2] px-5 py-4">
                 <div>

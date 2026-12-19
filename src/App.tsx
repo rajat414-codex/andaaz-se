@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getSeedRecipes, fetchOrGenerateRecipe } from './services/recipeApi';
+import { CLASSIC_RECIPES } from './data/classicRecipes';
 import { getDefaultAwsConfig } from './services/awsConfig';
 import { useSceneAudio } from './hooks/useSceneAudio';
 import {
@@ -8,11 +9,7 @@ import {
   IngredientAlternative,
 } from './types/cooking';
 import { MERA_BARTAN_VESSELS, VesselId } from './utils/measurements';
-import { SiteNavbar, AppView } from './components/app/SiteNavbar';
-import { SiteFooter } from './components/app/SiteFooter';
-import { HomeView } from './components/app/HomeView';
 import { TutorialVideoPlayer } from './components/app/TutorialVideoPlayer';
-import { DecodeRawRecipeView } from './components/app/DecodeRawRecipeView';
 import { AudioAssetsModal } from './components/ui/AudioAssetsModal';
 
 function normalizeSeedList(raw: DishRecipe[]): DishRecipe[] {
@@ -23,13 +20,15 @@ function normalizeSeedList(raw: DishRecipe[]): DishRecipe[] {
 }
 
 export function App() {
-  const [recipes, setRecipes] = useState<DishRecipe[]>(() =>
-    normalizeSeedList(getSeedRecipes() as DishRecipe[])
-  );
+  const [recipes, setRecipes] = useState<DishRecipe[]>(() => {
+    const seeds = normalizeSeedList(getSeedRecipes() as DishRecipe[]);
+    const paneerTikka = (CLASSIC_RECIPES as DishRecipe[]).find((c) => c.id === 'paneer-tikka');
+    return paneerTikka ? [...seeds, paneerTikka] : seeds;
+  });
   const [activeDishId, setActiveDishId] = useState<string>(
     () => (getSeedRecipes()[0] as DishRecipe | undefined)?.id || ''
   );
-  const [view, setView] = useState<AppView>('home');
+  const [playerMode, setPlayerMode] = useState<'idle' | 'active'>('idle');
 
   const [selectedVesselId, setSelectedVesselId] = useState<VesselId>('steel_glass');
   const [servings, setServings] = useState<number>(
@@ -69,10 +68,13 @@ export function App() {
     };
   }, []);
 
-  const verifiedDishes = useMemo(
-    () => recipes.filter((r) => r.sourceType === 'verified_seed'),
-    [recipes]
-  );
+  // Compact quick-pick chips: 5 verified hero dishes + Paneer Tikka
+  const quickPickDishes = useMemo(() => {
+    const pick = recipes.filter(
+      (r) => r.sourceType === 'verified_seed' || r.id === 'paneer-tikka'
+    );
+    return pick.slice(0, 6);
+  }, [recipes]);
 
   const activeRecipe = useMemo(
     () => recipes.find((r) => r.id === activeDishId) || recipes[0],
@@ -85,21 +87,6 @@ export function App() {
     [selectedVesselId]
   );
 
-  const scrollToSection = useCallback(
-    (sectionId: string) => {
-      if (view !== 'home') {
-        sceneAudio.stop();
-        setView('home');
-        window.setTimeout(() => {
-          document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
-        }, 120);
-        return;
-      }
-      document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
-    },
-    [sceneAudio, view]
-  );
-
   const activateRecipe = useCallback(
     (dish: DishRecipe) => {
       sceneAudio.unlockSpeechAndAudio();
@@ -109,8 +96,7 @@ export function App() {
       setAppliedAlternatives({});
       setServings(dish.baseServings || 2);
       setLastSceneMeta(null);
-      setView('cook');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      setPlayerMode('active');
     },
     [sceneAudio]
   );
@@ -140,22 +126,9 @@ export function App() {
     [activateRecipe]
   );
 
-  const handleGoHome = useCallback(() => {
+  const handleExitToIdle = useCallback(() => {
     sceneAudio.stop();
-    setView('home');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [sceneAudio]);
-
-  const handleGoCook = useCallback(() => {
-    sceneAudio.unlockSpeechAndAudio();
-    setView('cook');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [sceneAudio]);
-
-  const handleGoDecode = useCallback(() => {
-    sceneAudio.stop();
-    setView('decode');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setPlayerMode('idle');
   }, [sceneAudio]);
 
   const handlePlaySceneNarration = useCallback(
@@ -238,9 +211,12 @@ export function App() {
 
   return (
     <>
-      {view === 'cook' && activeRecipe ? (
+      {activeRecipe && (
         <TutorialVideoPlayer
+          mode={playerMode}
           recipe={activeRecipe}
+          quickPickDishes={quickPickDishes}
+          isGenerating={isGenerating}
           selectedVessel={selectedVessel}
           servings={servings}
           awsConfig={awsConfig}
@@ -251,6 +227,11 @@ export function App() {
           audioProgress={sceneAudio.progress}
           speechAmplitude={sceneAudio.amplitude}
           activeVoiceName={sceneAudio.activeVoiceName}
+          visemeRef={sceneAudio.visemeRef}
+          amplitudeRef={sceneAudio.amplitudeRef}
+          customHostPoses={customHostPoses}
+          onStartDish={handleStartDish}
+          onOpenDish={handleOpenDish}
           onSelectVessel={setSelectedVesselId}
           onChangeServings={setServings}
           onApplyAlternative={handleApplyAlternative}
@@ -262,50 +243,8 @@ export function App() {
           onSetPlaybackSpeed={sceneAudio.setPlaybackSpeed}
           onPlayChime={sceneAudio.playKitchenChime}
           onOpenAudioModal={() => setIsAudioModalOpen(true)}
-          onExit={handleGoHome}
-          onCookAnother={() => scrollToSection('verified-dishes')}
+          onExit={handleExitToIdle}
         />
-      ) : (
-        <div className="flex min-h-screen flex-col bg-[#FAF6F0] text-[#201612]">
-          <SiteNavbar
-            view={view}
-            selectedVesselName={selectedVessel.name}
-            onGoHome={handleGoHome}
-            onGoCook={handleGoCook}
-            onGoDecode={handleGoDecode}
-            onScrollHowItWorks={() => scrollToSection('how-it-works')}
-            onScrollDishes={() => scrollToSection('verified-dishes')}
-            onOpenAudioSettings={() => setIsAudioModalOpen(true)}
-          />
-
-          <main className="flex-1">
-            {view === 'home' && (
-              <HomeView
-                verifiedDishes={verifiedDishes}
-                awsConfig={awsConfig}
-                isGenerating={isGenerating}
-                onStartDish={handleStartDish}
-                onOpenDish={handleOpenDish}
-                onScrollDishes={() => scrollToSection('verified-dishes')}
-              />
-            )}
-
-            {view === 'decode' && (
-              <DecodeRawRecipeView
-                onBackHome={handleGoHome}
-                onDecodedDish={handleStartDish}
-              />
-            )}
-          </main>
-
-          <SiteFooter
-            onGoHome={handleGoHome}
-            onScrollDishes={() => scrollToSection('verified-dishes')}
-            onGoDecode={handleGoDecode}
-            onGoCook={handleGoCook}
-            onOpenAudioSettings={() => setIsAudioModalOpen(true)}
-          />
-        </div>
       )}
 
       {activeRecipe && (
