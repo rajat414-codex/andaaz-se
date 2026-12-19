@@ -1,16 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { audioController } from '../services/audioController';
-import { probeAudioUrlExists, resolveAudioAssetUrl } from '../services/awsConfig';
+import { resolveAudioAssetUrl } from '../services/awsConfig';
 
 /**
  * Single Source of Truth Master Clock (`src/hooks/useMasterClock.js`).
  *
  * - Runs ONE delta-clamped requestAnimationFrame loop (max 50ms dt).
- * - Syncs directly to `audioController.js` (real MP3 AnalyserNode RMS OR speechSynthesis
- *   onboundary + syllable cadence + elapsed interpolation).
- * - Exposes zero-rerender mutable refs (`visemeRef`, `amplitudeRef`, `emphasizeRef`,
- *   `clockMsRef`, `progressRef`) for 60fps HostStage motion + throttled React state
- *   for UI progress bars, timers, and the live Sync Monitor telemetry panel.
+ * - Syncs directly to `audioController.js` diagnostics, real MP3 AnalyserNode RMS,
+ *   OR speechSynthesis onboundary + syllable cadence.
+ * - Safe in React StrictMode: NEVER unconditionally cancels speechSynthesis on idle mount/unmount!
  */
 export function useMasterClock() {
   const [isPlaying, setIsPlaying] = useState(false);
@@ -21,11 +19,9 @@ export function useMasterClock() {
   const [progress, setProgress] = useState(0);
   const [clockMs, setClockMs] = useState(0);
   const [amplitude, setAmplitude] = useState(0);
-  const [activeVoiceName, setActiveVoiceName] = useState('Detecting Hindi Voice...');
-  const [voiceTierLabel, setVoiceTierLabel] = useState('Browser Fallback');
-  const [availableVoices, setAvailableVoices] = useState([]);
+  const [diagnostics, setDiagnostics] = useState(() => audioController.getDiagnostics());
+  const [availableVoices, setAvailableVoices] = useState(() => audioController.getVoicesSync());
 
-  // High-frequency refs read at 60fps by HostStage & utensil action cues (zero re-render thrash!)
   const visemeRef = useRef('rest');
   const emphasizeRef = useRef(false);
   const amplitudeRef = useRef(0);
@@ -33,7 +29,7 @@ export function useMasterClock() {
   const progressRef = useRef(0);
   const isPlayingRef = useRef(false);
   const speedRef = useRef(1);
-  const durationRef = useRef(8000);
+  const durationRef = useRef(5000);
   const lastUiSyncRef = useRef(0);
   const lastRequestRef = useRef(null);
 
@@ -45,19 +41,23 @@ export function useMasterClock() {
     speedRef.current = playbackSpeed;
   }, [playbackSpeed]);
 
-  // Subscribe to loaded browser voices
+  // Subscribe to voices & diagnostics — NEVER unconditionally cancel speech on StrictMode cleanup!
   useEffect(() => {
-    const unsub = audioController.subscribeVoices((list) => {
+    const unsubVoices = audioController.subscribeVoices((list) => {
       setAvailableVoices(list);
-      if (list[0]) setActiveVoiceName(`${list[0].name} (${list[0].lang})`);
+    });
+    const unsubDiag = audioController.subscribeDiagnostics((diag) => {
+      setDiagnostics(diag);
     });
     return () => {
-      unsub();
-      audioController.stop();
+      unsubVoices();
+      unsubDiag();
+      if (isPlayingRef.current) {
+        audioController.stop(true);
+      }
     };
   }, []);
 
-  // ONE master delta-clamped requestAnimationFrame loop driving clockMs + throttled UI telemetry
   useEffect(() => {
     let rafId = 0;
     let lastNow = performance.now();
@@ -102,44 +102,42 @@ export function useMasterClock() {
     }
   }, []);
 
-  const stop = useCallback(() => {
-    audioController.stop();
-    resetLiveRefs(true);
-    setIsPlaying(false);
-    setProgress(0);
-    setClockMs(0);
-    setAmplitude(0);
-  }, [resetLiveRefs]);
+  const stop = useCallback(
+    (forceCancel = true) => {
+      audioController.stop(forceCancel);
+      resetLiveRefs(true);
+      setIsPlaying(false);
+      setProgress(0);
+      setClockMs(0);
+      setAmplitude(0);
+    },
+    [resetLiveRefs]
+  );
 
   const unlockSpeechAndAudio = useCallback(() => {
     audioController.unlock();
     setAudioBlocked(false);
   }, []);
 
-  const loadAndPlayScene = useCallback(
-    async (req, withSeekBuffer = false) => {
+  /**
+   * Synchronous gesture-safe cue/scene player (NO async fetch/HEAD blocking user click!).
+   */
+  const playSceneSync = useCallback(
+    (req) => {
       lastRequestRef.current = req;
-      durationRef.current = Math.max(2000, req.fallbackDurationMs || 8000);
+      durationRef.current = Math.max(1800, req.fallbackDurationMs || 5000);
       resetLiveRefs(true);
       setAudioBlocked(false);
       setProgress(0);
       setClockMs(0);
 
-      if (withSeekBuffer) {
-        await audioController.prepareSeekReset();
-      }
-
       let resolvedUrl = req.customAudioUrl || '';
       if (!resolvedUrl && req.awsConfig?.s3AudioBaseUrl?.trim() && req.audioAssetKey) {
-        const candidate = resolveAudioAssetUrl(req.audioAssetKey, req.awsConfig.s3AudioBaseUrl);
-        const exists = await probeAudioUrlExists(candidate);
-        if (exists) resolvedUrl = candidate;
+        resolvedUrl = resolveAudioAssetUrl(req.audioAssetKey, req.awsConfig.s3AudioBaseUrl);
       }
 
-      await audioController.playScene({
+      audioController.playScene({
         sceneKey: req.sceneKey,
-        dishId: req.dishId || '',
-        sceneIndex: req.sceneIndex ?? 0,
         sceneKind: req.sceneKind || 'step',
         audioUrl: resolvedUrl,
         textDevanagari: req.textDevanagari,
@@ -171,8 +169,6 @@ export function useMasterClock() {
         onEmphasis: (emp) => {
           emphasizeRef.current = emp;
         },
-        onVoiceTier: (tier) => setVoiceTierLabel(tier),
-        onVoiceLabel: (label) => setActiveVoiceName(label),
         onBlocked: (blocked) => {
           setAudioBlocked(blocked);
           if (blocked) {
@@ -193,6 +189,18 @@ export function useMasterClock() {
     },
     [resetLiveRefs]
   );
+
+  // Backwards-compatible alias
+  const loadAndPlayScene = useCallback(
+    (req) => {
+      playSceneSync(req);
+    },
+    [playSceneSync]
+  );
+
+  const testVoice = useCallback((preferredVoiceURI, voiceStyle = 'warm_creator') => {
+    audioController.testVoice(preferredVoiceURI, voiceStyle);
+  }, []);
 
   const pause = useCallback(() => {
     audioController.pause();
@@ -227,16 +235,16 @@ export function useMasterClock() {
     if (resumed) {
       setIsPlaying(true);
     } else if (lastRequestRef.current) {
-      void loadAndPlayScene(lastRequestRef.current, false);
+      playSceneSync(lastRequestRef.current);
     }
-  }, [loadAndPlayScene, resetLiveRefs]);
+  }, [playSceneSync, resetLiveRefs]);
 
   const replay = useCallback(() => {
     if (lastRequestRef.current) {
       audioController.unlock();
-      void loadAndPlayScene(lastRequestRef.current, true);
+      playSceneSync(lastRequestRef.current);
     }
-  }, [loadAndPlayScene]);
+  }, [playSceneSync]);
 
   const toggleMute = useCallback(() => {
     setIsMuted((prev) => {
@@ -246,11 +254,11 @@ export function useMasterClock() {
         resetLiveRefs(false);
         setAmplitude(0);
       } else if (lastRequestRef.current && isPlayingRef.current) {
-        void loadAndPlayScene(lastRequestRef.current, true);
+        playSceneSync(lastRequestRef.current);
       }
       return next;
     });
-  }, [loadAndPlayScene, resetLiveRefs]);
+  }, [playSceneSync, resetLiveRefs]);
 
   const toggleSfxMute = useCallback(() => {
     setSfxMuted((prev) => {
@@ -284,11 +292,16 @@ export function useMasterClock() {
     amplitudeRef,
     clockMsRef,
     progressRef,
-    activeVoiceName,
-    voiceTierLabel,
+    activeVoiceName: diagnostics.voiceName,
+    voiceTierLabel: diagnostics.tierLabel,
+    voiceEngine: diagnostics.engine,
+    voiceStatus: diagnostics.status,
+    voiceError: diagnostics.error,
     availableVoices,
     unlockSpeechAndAudio,
+    playSceneSync,
     loadAndPlayScene,
+    testVoice,
     pause,
     resume,
     replay,

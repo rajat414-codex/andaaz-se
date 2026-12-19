@@ -10,37 +10,42 @@ const DEFAULT_POSES = {
   cook: '/host/host-cook.png',
 };
 
-const DEFAULT_VIDEOS = {
-  idle: '/host/idle.webm',
-  talk: '/host/talk.webm',
-  cook: '/host/cook.webm',
-};
-
 const POSE_KEYS = ['idle', 'talkOpen', 'talkClosed', 'pointLeft', 'pointRight', 'cook'];
-const GESTURE_MIN_HOLD_MS = 2200;
-const MOUTH_MIN_HOLD_MS = 110;
-const LPF_ALPHA = 0.22;
+const MOUTH_MIN_HOLD_MS = 105;
+const LPF_ALPHA = 0.24;
 
 /**
  * Alive Multi-Layer Host Stage (`src/components/HostStage.jsx`).
- * - Supports transparent video loops (`idle/talk/cook.webm`) AND multi-pose PNG cutouts
- *   (`public/host/host-*.png` + live drag-and-drop uploads).
- * - Preloads & `img.decode()`s every PNG before displaying; keeps all layers GPU-composited
- *   with smooth 220ms opacity cross-fades (zero unmounting flash).
- * - Driven by ONE delta-clamped requestAnimationFrame loop (max 50ms dt) synced directly
- *   to `useMasterClock` refs (`amplitudeRef`, `visemeRef`, `emphasizeRef`, `clockMsRef`).
- * - Continuous layered motion:
- *     • torso breathing (scaleY 1.0 -> 1.016, 3.6s sine) + weight sway (±5px, ±0.8deg when speaking)
- *     • head/gaze lean toward left ingredients (-6px, -1.6deg), center vessel, or right swaps (+6px, +1.6deg)
- *     • affirmative nods synced to `emphasizeRef` measurement phrases
- *     • 2.2s minimum gesture hold + 110ms lip-sync hold closing cleanly on silence/pause.
+ * - Zero 404 HEAD probes on mount: uses the 6 verified PNG cutouts in `public/host/`
+ *   unless the user uploads custom `.webm`/`.mp4` loops.
+ * - Driven straight by `activeCue.gesture` (`'idle' | 'talk' | 'point-left' | 'point-right' | 'cook'`)
+ *   so hand gestures, subtitles, highlighted ingredient rows, and sound NEVER drift out of sync!
+ */
+/**
+ * @param {{
+ *   scenePhase?: string;
+ *   isPlaying?: boolean;
+ *   isMuted?: boolean;
+ *   playbackSpeed?: number;
+ *   explicitGesture?: 'idle' | 'talk' | 'point-left' | 'point-right' | 'cook' | null;
+ *   gestureMode?: string;
+ *   dimForAction?: boolean;
+ *   amplitudeRef?: any;
+ *   visemeRef?: any;
+ *   emphasizeRef?: any;
+ *   customPoseUrls?: Record<string, string>;
+ *   customVideoUrls?: Record<string, string>;
+ *   onStateChange?: (state: string) => void;
+ *   onUploadClick?: () => void;
+ * }} props
  */
 export function HostStage({
   scenePhase = 'scene1_intro', // 'scene1_intro' | 'scene2_cooking'
   isPlaying = false,
   isMuted = false,
   playbackSpeed = 1,
-  gestureMode = 'auto', // 'auto' | 'point_left' | 'point_right' | 'cook'
+  explicitGesture = null, // 'idle' | 'talk' | 'point-left' | 'point-right' | 'cook' | null
+  gestureMode = 'auto',
   dimForAction = false,
   amplitudeRef,
   visemeRef,
@@ -81,34 +86,16 @@ export function HostStage({
     cook: customPoseUrls.cook || DEFAULT_POSES.cook,
   };
 
-  // Probe optional transparent video loops (`idle.webm`, `talk.webm`, `cook.webm`)
+  // Only mount video loops if user explicitly uploaded one (avoids 404 console spam on /host/*.webm!)
   useEffect(() => {
-    let active = true;
-    const probeVideos = async () => {
-      const candidates = [
-        ['talk', customVideoUrls.talk || DEFAULT_VIDEOS.talk],
-        ['idle', customVideoUrls.idle || DEFAULT_VIDEOS.idle],
-        ['cook', customVideoUrls.cook || DEFAULT_VIDEOS.cook],
-      ];
-      for (const [k, url] of candidates) {
-        if (!url) continue;
-        try {
-          const res = await fetch(url, { method: 'HEAD' });
-          const ct = res.headers.get('content-type') || '';
-          if (active && res.ok && ct.startsWith('video/')) {
-            setVideoReady({ key: k, url });
-            return;
-          }
-        } catch {
-          // Optional video loops — PNG cutouts are primary fallback
-        }
-      }
-      if (active) setVideoReady(null);
-    };
-    void probeVideos();
-    return () => {
-      active = false;
-    };
+    const customUrl =
+      customVideoUrls.talk || customVideoUrls.idle || customVideoUrls.cook || '';
+    if (customUrl) {
+      const key = customVideoUrls.talk ? 'talk' : customVideoUrls.cook ? 'cook' : 'idle';
+      setVideoReady({ key, url: customUrl });
+    } else {
+      setVideoReady(null);
+    }
   }, [customVideoUrls.cook, customVideoUrls.idle, customVideoUrls.talk]);
 
   // Preload & decode every PNG cutout once so cross-fades never flash
@@ -193,13 +180,17 @@ export function HostStage({
       const alpha = 1 - Math.pow(1 - LPF_ALPHA, dtScale);
       st.smoothAmp += (rawAmp - st.smoothAmp) * alpha;
       const amp = st.smoothAmp;
-      const isSpeaking = isPlaying && !isMuted && amp > 0.075;
+      const isSpeaking = isPlaying && !isMuted && amp > 0.06;
       const viseme = isPlaying && !isMuted ? visemeRef?.current || 'rest' : 'rest';
       const emphasize = isPlaying && !isMuted ? Boolean(emphasizeRef?.current) : false;
 
-      // High-level gesture choreography with 2.2s minimum hold
+      // CueSegment explicitGesture drives the pose IMMEDIATELY (zero stale lag!)
       let desired = 'idle';
-      if (scenePhase === 'scene2_cooking') {
+      if (!isPlaying) {
+        desired = explicitGesture === 'cook' ? 'cook' : 'idle';
+      } else if (explicitGesture) {
+        desired = explicitGesture;
+      } else if (scenePhase === 'scene2_cooking') {
         desired = gestureMode === 'point_right' ? 'point-right' : 'cook';
       } else if (gestureMode === 'point_left') {
         desired = 'point-left';
@@ -210,14 +201,8 @@ export function HostStage({
       }
 
       if (desired !== st.gesture) {
-        const allowImmediate =
-          sceneChanged ||
-          (!isPlaying && desired === 'idle') ||
-          now - st.lastGestureSwitch >= GESTURE_MIN_HOLD_MS;
-        if (allowImmediate) {
-          st.gesture = desired;
-          st.lastGestureSwitch = now;
-        }
+        st.gesture = desired;
+        st.lastGestureSwitch = now;
       }
 
       // Report clean active state upward for Sync Monitor
@@ -226,12 +211,12 @@ export function HostStage({
         onStateChange?.(st.gesture);
       }
 
-      // Map gesture -> pose frame with decoupled lip-sync (110ms min hold)
+      // Map gesture -> pose frame with decoupled lip-sync (105ms min hold)
       let targetFrame = 'idle';
       if (st.gesture === 'talk') {
         const wantsOpen =
           isSpeaking &&
-          (viseme === 'open_ah' || viseme === 'wide_ee' || viseme === 'round_oo' || amp > 0.2);
+          (viseme === 'open_ah' || viseme === 'wide_ee' || viseme === 'round_oo' || amp > 0.18);
         if (!isSpeaking) {
           st.mouthOpen = false;
         } else if (wantsOpen !== st.mouthOpen && now - st.lastMouthToggle >= MOUTH_MIN_HOLD_MS) {
@@ -299,6 +284,7 @@ export function HostStage({
     amplitudeRef,
     dimForAction,
     emphasizeRef,
+    explicitGesture,
     gestureMode,
     isMuted,
     isPlaying,

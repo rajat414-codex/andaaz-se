@@ -13,11 +13,14 @@ import {
   X,
 } from 'lucide-react';
 import { EASE_EDITORIAL, SPRING_FLUID, SPRING_SNAP } from '../../styles/motionTokens';
+import { audioController } from '../../services/audioController';
 import {
   AwsConfigState,
   CloudTtsProvider,
   CookingStep,
   DishRecipe,
+  VoiceEngine,
+  VoiceStatus,
   VoiceStyle,
   VoiceTier,
 } from '../../types/cooking';
@@ -38,11 +41,15 @@ interface AudioAssetsModalProps {
   activeScriptText: string;
   activeVoiceName: string;
   voiceTierLabel: VoiceTier | string;
+  voiceEngine: VoiceEngine | string;
+  voiceStatus: VoiceStatus | string;
+  voiceError?: string;
   availableVoices: SpeechSynthesisVoice[];
   awsConfig: AwsConfigState;
   onChangeAwsConfig: (next: AwsConfigState) => void;
   onAttachAudioUrl: (sceneKey: string, url: string) => void;
   onTestActiveVoice: () => void;
+  onTestGreeting: () => void;
   customAudioMap: Record<string, string>;
   customHostPoses?: Record<string, string>;
   onUploadHostPose?: (poseKey: string, url: string) => void;
@@ -67,11 +74,15 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
   activeScriptText,
   activeVoiceName,
   voiceTierLabel,
+  voiceEngine,
+  voiceStatus,
+  voiceError = '',
   availableVoices,
   awsConfig,
   onChangeAwsConfig,
   onAttachAudioUrl,
   onTestActiveVoice,
+  onTestGreeting,
   customAudioMap,
   customHostPoses = {},
   onUploadHostPose,
@@ -159,6 +170,7 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
       source: 'user_recording',
     });
     const url = URL.createObjectURL(file);
+    audioController.registerClip(sceneKey, url, 'My Recorded Voice · Warm EQ', 'Real Recording');
     onAttachAudioUrl(sceneKey, url);
     setPreviewUrls((p) => ({ ...p, [sceneKey]: url }));
     if (ok) {
@@ -188,6 +200,7 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
       rec.onstop = () => {
         const blob = new Blob(chunksRef.current, { type: rec.mimeType || 'audio/webm' });
         const url = URL.createObjectURL(blob);
+        audioController.registerClip(sceneKey, url, 'My Recorded Voice · Warm EQ', 'Real Recording');
         onAttachAudioUrl(sceneKey, url);
         setPreviewUrls((p) => ({ ...p, [sceneKey]: url }));
         void saveVoiceClip(sceneKey, blob, {
@@ -216,6 +229,7 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
 
   const handleDeleteClip = async (sceneKey: string) => {
     await deleteVoiceClip(sceneKey);
+    audioController.registerClip(sceneKey, '');
     setSavedMeta((p) => {
       const copy = { ...p };
       delete copy[sceneKey];
@@ -249,6 +263,15 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
     a.download = `${recipe.id}-audio-manifest.json`;
     a.click();
   };
+
+  const statusBadgeClass =
+    voiceStatus === 'Speaking'
+      ? 'bg-[#264222] text-[#E8F6E3]'
+      : voiceStatus === 'Paused'
+      ? 'bg-[#F4ECE2] text-[#6B5A4E] border border-[#D8C3AA]'
+      : voiceStatus === 'Blocked' || voiceStatus === 'Error'
+      ? 'bg-[#FCEAE5] text-[#A43825] border border-[#DFB6A5]'
+      : 'bg-[#EBF3E8] text-[#264222] border border-[#C6DFC0]';
 
   const voiceStyle: VoiceStyle = awsConfig.voiceStyle || 'warm_creator';
   const fmtSec = (s: number) =>
@@ -298,6 +321,29 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
             className="rounded-full p-1.5 text-[#5F534C] hover:bg-[#F4ECE2]"
           >
             <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* LIVE VOICE DIAGNOSTICS BAR (Always Visible) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6DDD2] bg-[#FAF6F0] px-5 py-2.5 text-[11px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full border border-[#E6DDD2] bg-[#FDFBF8] px-2.5 py-0.5 font-semibold text-[#201612]">
+              Engine: <strong className="text-[#C65D3B]">{voiceEngine}</strong>
+            </span>
+            <span className={`rounded-full px-2.5 py-0.5 font-bold ${statusBadgeClass}`}>
+              Status: {voiceStatus}{voiceError ? ` (${voiceError})` : ''}
+            </span>
+            <span className="max-w-[230px] truncate text-[#5F534C]" title={activeVoiceName}>
+              Voice: <strong>{activeVoiceName}</strong>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onTestGreeting}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#C65D3B] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#AE4B2C]"
+          >
+            <Volume2 className="h-3.5 w-3.5" />
+            <span>Test Voice</span>
           </button>
         </div>
 

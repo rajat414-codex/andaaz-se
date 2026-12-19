@@ -3,6 +3,7 @@ import { MotionConfig } from 'framer-motion';
 import { getAllCuratedRecipes, fetchOrGenerateRecipe } from './services/recipeApi';
 import { getDefaultAwsConfig } from './services/awsConfig';
 import { useMasterClock } from './hooks/useMasterClock';
+import { buildCueQueue } from './utils/cueTimeline';
 import {
   AwsConfigState,
   DishRecipe,
@@ -36,6 +37,8 @@ export function App() {
   const [isAudioModalOpen, setIsAudioModalOpen] = useState(false);
   const [showSyncMonitor, setShowSyncMonitor] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [activationNonce, setActivationNonce] = useState(0);
+  const [introAdvanceNonce, setIntroAdvanceNonce] = useState(0);
   const [lastSceneMeta, setLastSceneMeta] = useState<{
     key: string;
     assetKey: string;
@@ -63,16 +66,44 @@ export function App() {
 
   const activateRecipe = useCallback(
     (dish: DishRecipe) => {
+      // Unlock audio & speak Scene 0 SYNCHRONOUSLY inside the user's click gesture!
       master.unlockSpeechAndAudio();
-      master.stop();
       setRecipes((prev) => (prev.some((r) => r.id === dish.id) ? prev : [dish, ...prev]));
       setActiveDishId(dish.id);
       setAppliedAlternatives({});
       setServings(dish.baseServings || 2);
       setLastSceneMeta(null);
+      setActivationNonce((n) => n + 1);
       setPlayerMode('active');
+
+      const introCue = buildCueQueue(dish, 0, {}, selectedVessel, 1, 1)[0];
+      if (introCue) {
+        const introKey = `${dish.id}:${introCue.audioKey}`;
+        setLastSceneMeta({
+          key: introKey,
+          assetKey: `${dish.id}/${introCue.audioKey}.mp3`,
+          sceneIndex: 0,
+          sceneKind: 'welcome',
+          devanagari: introCue.spokenText,
+          hinglish: introCue.subtitleEn,
+          durationMs: introCue.estDurationMs,
+        });
+        master.playSceneSync({
+          sceneKey: introKey,
+          sceneKind: 'welcome',
+          audioAssetKey: `${dish.id}/${introCue.audioKey}.mp3`,
+          textDevanagari: introCue.spokenText,
+          textHinglish: introCue.subtitleEn,
+          customAudioUrl: customAudioMap[introKey],
+          fallbackDurationMs: introCue.estDurationMs,
+          awsConfig,
+          onSceneFinished: () => {
+            setIntroAdvanceNonce((n) => n + 1);
+          },
+        });
+      }
     },
-    [master]
+    [awsConfig, customAudioMap, master, selectedVessel]
   );
 
   const handleStartDish = useCallback(
@@ -92,7 +123,7 @@ export function App() {
   );
 
   const handleExitToIdle = useCallback(() => {
-    master.stop();
+    master.stop(true);
     setPlayerMode('idle');
   }, [master]);
 
@@ -108,7 +139,7 @@ export function App() {
         durationMs: number;
         onFinished?: () => void;
       },
-      withSeekBuffer = false
+      _withSeekBuffer = false
     ) => {
       master.unlockSpeechAndAudio();
       setLastSceneMeta({
@@ -120,24 +151,19 @@ export function App() {
         hinglish: req.hinglish,
         durationMs: req.durationMs,
       });
-      void master.loadAndPlayScene(
-        {
-          sceneKey: req.key,
-          dishId: activeRecipe?.id || '',
-          sceneIndex: req.sceneIndex,
-          sceneKind: req.sceneKind,
-          audioAssetKey: req.assetKey,
-          textDevanagari: req.devanagari,
-          textHinglish: req.hinglish,
-          customAudioUrl: customAudioMap[req.key],
-          fallbackDurationMs: req.durationMs,
-          awsConfig,
-          onSceneFinished: req.onFinished,
-        },
-        withSeekBuffer
-      );
+      master.playSceneSync({
+        sceneKey: req.key,
+        sceneKind: req.sceneKind,
+        audioAssetKey: req.assetKey,
+        textDevanagari: req.devanagari,
+        textHinglish: req.hinglish,
+        customAudioUrl: customAudioMap[req.key],
+        fallbackDurationMs: req.durationMs,
+        awsConfig,
+        onSceneFinished: req.onFinished,
+      });
     },
-    [activeRecipe?.id, awsConfig, customAudioMap, master]
+    [awsConfig, customAudioMap, master]
   );
 
   const handleApplyAlternative = useCallback(
@@ -147,18 +173,16 @@ export function App() {
       if (!speak) return;
       master.unlockSpeechAndAudio();
       const key = `${activeRecipe.id}:alt:${alt.id}`;
-      void master.loadAndPlayScene(
-        {
-          sceneKey: key,
-          audioAssetKey: '',
-          textDevanagari: alt.voiceDevanagari,
-          textHinglish: alt.voiceHinglish,
-          customAudioUrl: customAudioMap[key],
-          fallbackDurationMs: 6500,
-          awsConfig,
-        },
-        true
-      );
+      master.playSceneSync({
+        sceneKey: key,
+        sceneKind: 'ingredients',
+        audioAssetKey: '',
+        textDevanagari: alt.voiceDevanagari,
+        textHinglish: alt.voiceHinglish,
+        customAudioUrl: customAudioMap[key],
+        fallbackDurationMs: 5500,
+        awsConfig,
+      });
     },
     [activeRecipe, awsConfig, customAudioMap, master]
   );
@@ -190,22 +214,27 @@ export function App() {
   const handleTestActiveVoice = useCallback(() => {
     if (!activeRecipe) return;
     if (lastSceneMeta) {
-      handlePlaySceneNarration(lastSceneMeta, true);
+      handlePlaySceneNarration(lastSceneMeta, false);
       return;
     }
+    const cue = buildCueQueue(activeRecipe, 1, appliedAlternatives, selectedVessel, 1, 1)[0];
     handlePlaySceneNarration(
       {
         key: `${activeRecipe.id}:intro`,
         assetKey: activeRecipe.introVoice.audioAssetKey,
         sceneIndex: 1,
         sceneKind: 'ingredients',
-        devanagari: activeRecipe.introVoice.devanagari,
-        hinglish: activeRecipe.introVoice.hinglish,
-        durationMs: 10000,
+        devanagari: cue?.spokenText || activeRecipe.introVoice.devanagari,
+        hinglish: cue?.subtitleEn || activeRecipe.introVoice.hinglish,
+        durationMs: cue?.estDurationMs || 5000,
       },
-      true
+      false
     );
-  }, [activeRecipe, handlePlaySceneNarration, lastSceneMeta]);
+  }, [activeRecipe, appliedAlternatives, handlePlaySceneNarration, lastSceneMeta, selectedVessel]);
+
+  const handleTestGreeting = useCallback(() => {
+    master.testVoice(awsConfig.preferredBrowserVoiceURI, awsConfig.voiceStyle || 'warm_creator');
+  }, [awsConfig.preferredBrowserVoiceURI, awsConfig.voiceStyle, master]);
 
   const activeSceneKey = lastSceneMeta?.key || (activeRecipe ? `${activeRecipe.id}:intro` : '');
   const activeScriptText =
@@ -217,6 +246,8 @@ export function App() {
       {activeRecipe && (
         <CookingPlayer
           mode={playerMode}
+          activationNonce={activationNonce}
+          introAdvanceNonce={introAdvanceNonce}
           recipe={activeRecipe}
           quickPickDishes={quickPickDishes}
           isGenerating={isGenerating}
@@ -233,6 +264,9 @@ export function App() {
           playbackSpeed={master.playbackSpeed}
           activeVoiceName={master.activeVoiceName}
           voiceTierLabel={master.voiceTierLabel}
+          voiceEngine={master.voiceEngine}
+          voiceStatus={master.voiceStatus}
+          voiceError={master.voiceError}
           showSyncMonitor={showSyncMonitor}
           visemeRef={master.visemeRef as React.MutableRefObject<VisemeType>}
           amplitudeRef={master.amplitudeRef}
@@ -247,7 +281,7 @@ export function App() {
           onPlaySceneNarration={handlePlaySceneNarration}
           onPauseAudio={master.pause}
           onResumeAudio={master.resume}
-          onStopAudio={master.stop}
+          onStopAudio={() => master.stop(true)}
           onToggleMute={master.toggleMute}
           onSetPlaybackSpeed={master.setPlaybackSpeed}
           onPlayChime={master.playKitchenChime}
@@ -265,11 +299,15 @@ export function App() {
           activeScriptText={activeScriptText}
           activeVoiceName={master.activeVoiceName}
           voiceTierLabel={master.voiceTierLabel}
+          voiceEngine={master.voiceEngine}
+          voiceStatus={master.voiceStatus}
+          voiceError={master.voiceError}
           availableVoices={master.availableVoices}
           awsConfig={awsConfig}
           onChangeAwsConfig={handleChangeAwsConfig}
           onAttachAudioUrl={(k, u) => setCustomAudioMap((prev) => ({ ...prev, [k]: u }))}
           onTestActiveVoice={handleTestActiveVoice}
+          onTestGreeting={handleTestGreeting}
           customAudioMap={customAudioMap}
           customHostPoses={customHostPoses}
           onUploadHostPose={(k, u) => setCustomHostPoses((prev) => ({ ...prev, [k]: u }))}

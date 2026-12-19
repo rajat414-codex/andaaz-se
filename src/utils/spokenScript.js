@@ -58,11 +58,28 @@ function numberToSpokenHindi(numStr) {
 }
 
 const CREATOR_OPENER_BY_KIND = {
-  welcome: 'अच्छा सुनो...',
-  ingredients: 'चलो, पहले सामान देख लेते हैं।',
+  welcome: '',
+  ingredients: '',
   step: '',
-  serve: 'वाह!',
+  serve: '',
 };
+
+function convertHindiFractions(str) {
+  return String(str || '')
+    .replace(/\b1¼/g, 'सवा ')
+    .replace(/\b1½/g, 'डेढ़ ')
+    .replace(/\b2½/g, 'ढाई ')
+    .replace(/(\d+)¼/g, (_, n) => `सवा ${numberToSpokenHindi(n)} `)
+    .replace(/(\d+)½/g, (_, n) => `साढ़े ${numberToSpokenHindi(n)} `)
+    .replace(/(\d+)¾/g, (_, n) => `पौने ${numberToSpokenHindi(Number(n) + 1)} `)
+    .replace(/(\d+)⅓/g, (_, n) => `${numberToSpokenHindi(n)} और एक तिहाई `)
+    .replace(/(\d+)⅔/g, (_, n) => `${numberToSpokenHindi(n)} और दो तिहाई `)
+    .replace(/¼/g, 'एक चौथाई ')
+    .replace(/½/g, 'आधा ')
+    .replace(/¾/g, 'तीन चौथाई ')
+    .replace(/⅓/g, 'एक तिहाई ')
+    .replace(/⅔/g, 'दो तिहाई ');
+}
 
 /**
  * Normalizes a raw recipe or UI narration line into warm spoken Hindi chunks.
@@ -104,15 +121,7 @@ export function normalizeSpokenScript(rawText, opts = {}) {
             : u === 'g' || u === 'ग्राम'
             ? 'ग्राम'
             : 'एम एल';
-        const spokenHouse = household
-          .replace(/1¼/g, 'सवा ')
-          .replace(/1½/g, 'डेढ़ ')
-          .replace(/2½/g, 'ढाई ')
-          .replace(/¼/g, 'एक चौथाई ')
-          .replace(/½/g, 'आधा ')
-          .replace(/¾/g, 'तीन चौथाई ')
-          .replace(/⅓/g, 'एक तिहाई ')
-          .replace(/⅔/g, 'दो तिहाई ')
+        const spokenHouse = convertHindiFractions(household)
           .replace(/bade chamach/gi, 'बड़े चम्मच')
           .replace(/bada chamach/gi, 'बड़ा चम्मच')
           .replace(/chhote chamach/gi, 'छोटे चम्मच')
@@ -122,21 +131,15 @@ export function normalizeSpokenScript(rawText, opts = {}) {
           .replace(/steel glass/gi, 'स्टील गिलास')
           .replace(/chay cup/gi, 'चाय कप')
           .replace(/bottles?/gi, 'बोतल')
-          .replace(/\b(\d+)\b/g, (m) => numberToSpokenHindi(m));
+          .replace(/\b(\d+)\b/g, (m) => numberToSpokenHindi(m))
+          .replace(/\s+/g, ' ')
+          .trim();
         return `${spokenNum} ${spokenUnit}, यानी ${spokenHouse}`;
       }
     );
 
     // 2. Replace standalone technical units & fractions with natural spoken Hindi
-    text = text
-      .replace(/1¼/g, 'सवा ')
-      .replace(/1½/g, 'डेढ़ ')
-      .replace(/2½/g, 'ढाई ')
-      .replace(/¼/g, 'एक चौथाई ')
-      .replace(/½/g, 'आधा ')
-      .replace(/¾/g, 'तीन चौथाई ')
-      .replace(/⅓/g, 'एक तिहाई ')
-      .replace(/⅔/g, 'दो तिहाई ')
+    text = convertHindiFractions(text)
       .replace(/(\d+)\s*ml\b/gi, (_, n) => `${numberToSpokenHindi(n)} एम एल`)
       .replace(/(\d+)\s*g\b/gi, (_, n) => `${numberToSpokenHindi(n)} ग्राम`)
       .replace(/(\d+)\s*kg\b/gi, (_, n) => `${numberToSpokenHindi(n)} किलो`)

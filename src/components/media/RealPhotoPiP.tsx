@@ -43,11 +43,11 @@ export const RealPhotoPiP: React.FC<RealPhotoPiPProps> = ({
     }
     return null;
   });
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [fallbackLevel, setFallbackLevel] = useState(0);
 
   useEffect(() => {
     let active = true;
-    setLoadFailed(false);
+    setFallbackLevel(0);
     // Sync immediate hit so thumbnail changes never flash blank while fetching
     const instant = getVaultPhotoSync(imageKey, awsConfig.cloudFrontMediaUrl);
     if (instant && !awsConfig.cloudFrontMediaUrl) {
@@ -71,11 +71,14 @@ export const RealPhotoPiP: React.FC<RealPhotoPiPProps> = ({
     };
   }, [imageKey, searchQuery, parentIngredientKey, alt, awsConfig]);
 
-  // If image failed, fall back seamlessly to category-matched real local photo (zero blank white gaps!)
-  const catFallback = loadFailed
-    ? (getCategoryFallbackPhoto(`${imageKey} ${searchQuery} ${alt}`) as MediaAsset)
-    : null;
-  const finalUrl = loadFailed ? catFallback?.url || '/photos/indian-cuisine.jpg' : asset?.url || '/photos/indian-cuisine.jpg';
+  // Guaranteed real-photo fallback chain: primary -> category local photo -> indian-cuisine.jpg (no loops!)
+  const catFallback = getCategoryFallbackPhoto(`${imageKey} ${searchQuery} ${alt}`) as MediaAsset;
+  const finalUrl =
+    fallbackLevel >= 2
+      ? '/photos/indian-cuisine.jpg'
+      : fallbackLevel === 1
+      ? catFallback?.url || '/photos/indian-cuisine.jpg'
+      : asset?.url || catFallback?.url || '/photos/indian-cuisine.jpg';
 
   return (
     <figure
@@ -84,8 +87,8 @@ export const RealPhotoPiP: React.FC<RealPhotoPiPProps> = ({
       <img
         src={finalUrl}
         alt={alt}
-        loading="lazy"
-        onError={() => setLoadFailed(true)}
+        loading="eager"
+        onError={() => setFallbackLevel((lvl) => Math.min(2, lvl + 1))}
         className="h-full w-full object-cover"
       />
       {showAttribution && (

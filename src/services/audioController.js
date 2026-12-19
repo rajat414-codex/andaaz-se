@@ -1,23 +1,30 @@
 /**
- * Broadcast-Warm 3-Tier Natural Voice & Real-Time Lip-Sync Controller (`src/services/audioController.js`).
+ * Bulletproof 3-Tier Natural Voice & Real-Time Lip-Sync Controller (`src/services/audioController.js`).
  *
- * Priority Chain:
- *  - Tier 1 — Real Human / Studio `.mp3` Clips (IndexedDB user recording → custom URL →
- *             `public/audio/<dishId>/scene-<index>.mp3` → S3/CloudFront base URL)
- *  - Tier 2 — Cloud Neural TTS Backend Proxy (AWS Polly Neural `Kajal`, Sarvam AI, or ElevenLabs;
- *             no secret keys in frontend! Blobs cached in IndexedDB for free instant replays)
- *  - Tier 3 — Upgraded Browser `speechSynthesis` (last-resort offline fallback only, fed through
- *             `normalizeSpokenScript()` with warm pacing & 220–300ms breathing pauses)
- *
- * Broadcast-Warm Web Audio Mastering Chain (Tier 1 & Tier 2):
- *   85Hz high-pass → 220Hz warmth low-shelf (+1.8dB) → 2.8kHz presence (+2.0dB) →
- *   DynamicsCompressor → GainNode (40ms fade-in / 60ms fade-out) → AnalyserNode (fftSize 256).
+ * Reliability Guarantees (Chrome / Edge on Windows):
+ *  1. Zero Web Audio Silence Traps — `createMediaElementSource()` is ONLY attached AFTER
+ *     an actual MP3/blob reaches `readyState >= 2` cleanly without CORS/404 errors.
+ *     Missing files bypass `<audio>` immediately and never stall waiting on a 404.
+ *  2. Synchronous User-Gesture Path — When no registered clip or configured S3/Cloud URL
+ *     exists, `speechSynthesis.speak()` fires SYNCHRONOUSLY inside the click/cue call stack
+ *     so browser autoplay policy never silently blocks voice playback.
+ *  3. GC-Safe Utterance Pinning — Active `SpeechSynthesisUtterance` is always pinned on
+ *     `window.__activeAndaazUtterance` so Chromium GC never kills `onstart/onboundary/onend`.
+ *  4. Clean Cancel/Resume/Keep-Alive — Only cancels when explicitly switching scenes,
+ *     stopping, or replacing speech (100ms reset buffer); calls `resume()` before every
+ *     `speak()`; runs a safe 10s `setInterval` calling `resume()` only while
+ *     `speaking && !paused`.
+ *  5. Live Voice Diagnostics — Exposes `engine` (`Real MP3` | `Cloud Neural` | `Browser TTS`),
+ *     `voiceName`, `status` (`Ready` | `Speaking` | `Paused` | `Blocked` | `Error`), `error`,
+ *     and a direct `testVoice()` Hindi greeting.
  */
 import { normalizeSpokenScript } from '../utils/spokenScript';
-import { getVoiceClip, saveVoiceClip } from '../utils/voiceStorage';
+import { getVoiceClip, listSavedVoiceMeta, saveVoiceClip } from '../utils/voiceStorage';
 
 const delay = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
 const cloudBlobUrlCache = new Map();
+const registeredClipCache = new Map(); // sceneKey -> { url, label, tier }
+const probedMissingUrls = new Set();
 
 const MEASUREMENT_TOKEN_RE =
   /(\d|ml|litre|liter|gram|grams|kg|चम्मच|बड़े|छोटे|चुटकी|कटोरी|कप|गिलास|बोतल|chamach|katori|cup|glass|bottle|pinch|tsp|tbsp)/i;
@@ -53,15 +60,23 @@ export function pickBestIndianWomanVoice(voices, preferredURI) {
     const exact = voices.find((v) => v.voiceURI === preferredURI);
     if (exact) return exact;
   }
+  const hiVoices = voices
+    .filter((v) => (v.lang || '').toLowerCase().startsWith('hi'))
+    .sort((a, b) => scoreIndianWomanVoice(b) - scoreIndianWomanVoice(a));
+  if (hiVoices[0]) return hiVoices[0];
+
+  const enInVoices = voices
+    .filter((v) => (v.lang || '').toLowerCase().startsWith('en-in'))
+    .sort((a, b) => scoreIndianWomanVoice(b) - scoreIndianWomanVoice(a));
+  if (enInVoices[0]) return enInVoices[0];
+
   const sorted = [...voices].sort((a, b) => scoreIndianWomanVoice(b) - scoreIndianWomanVoice(a));
-  return sorted[0] || null;
+  return sorted[0] || voices[0] || null;
 }
 
 function splitIntoNaturalClauses(text) {
   const raw = String(text || '').trim();
   if (!raw) return [];
-
-  // Split at sentence enders first so we preserve natural 230ms breath after sentences
   const sentenceParts = raw
     .split(/(?<=[।!?\.—])\s+/)
     .map((s) => s.trim())
@@ -70,7 +85,7 @@ function splitIntoNaturalClauses(text) {
   const clauses = [];
   for (const part of sentenceParts) {
     if (part.length <= 92) {
-      clauses.push({ text: part, pauseMs: 220 });
+      clauses.push({ text: part, pauseMs: 180 });
     } else {
       const subParts = part
         .split(/(?<=[,;:])\s+/)
@@ -79,17 +94,14 @@ function splitIntoNaturalClauses(text) {
       subParts.forEach((sub, idx) => {
         clauses.push({
           text: sub,
-          pauseMs: idx === subParts.length - 1 ? 220 : 155,
+          pauseMs: idx === subParts.length - 1 ? 180 : 130,
         });
       });
     }
   }
-  return clauses.length ? clauses : [{ text: raw, pauseMs: 180 }];
+  return clauses.length ? clauses : [{ text: raw, pauseMs: 160 }];
 }
 
-/**
- * Extracts a realistic syllable viseme sequence from a spoken Hindi/Hinglish word.
- */
 function wordToVisemeSequence(word) {
   const clean = String(word || '')
     .toLowerCase()
@@ -101,37 +113,12 @@ function wordToVisemeSequence(word) {
   for (let i = 0; i < chars.length; i++) {
     const ch = chars[i];
     const next = chars[i + 1] || '';
-
-    // Bilabial consonants press lips gently together (m, p, b, bh)
-    if (/[mpbमपबभ]/.test(ch)) {
-      seq.push('closed_mbp');
-      continue;
-    }
-
-    // Rounded vowels (o, u, oo, au)
-    if (/[ouऊउओऔूुोौ]/.test(ch)) {
-      seq.push('round_oo');
-      continue;
-    }
-
-    // Wide vowels (ee, e, i, ai)
-    if (/[ieईइएऐीिेै]/.test(ch)) {
-      seq.push('wide_ee');
-      continue;
-    }
-
-    // Open vowels (aa, a)
-    if (/[aआअा]/.test(ch)) {
-      seq.push(next === 'a' || ch === 'आ' || ch === 'ा' ? 'open_ah' : 'slight');
-      continue;
-    }
-
-    if (i === 0 || i % 3 === 0) {
-      seq.push('slight');
-    }
+    if (/[mpbमपबभ]/.test(ch)) seq.push('closed_mbp');
+    else if (/[ouऊउओऔूुोौ]/.test(ch)) seq.push('round_oo');
+    else if (/[ieईइएऐीिेै]/.test(ch)) seq.push('wide_ee');
+    else if (/[aआअा]/.test(ch)) seq.push(next === 'a' || ch === 'आ' || ch === 'ा' ? 'open_ah' : 'slight');
+    else if (i === 0 || i % 3 === 0) seq.push('slight');
   }
-
-  // Deduplicate adjacent identical visemes so mouth flows cleanly
   const compact = [];
   for (const v of seq) {
     if (compact[compact.length - 1] !== v) compact.push(v);
@@ -149,6 +136,10 @@ function extractWordAt(text, charIndex) {
   return text.slice(left, right);
 }
 
+function getSafeSpokenFallback(text, isHindi, voiceStyle, sceneKind) {
+  return normalizeSpokenScript(text, { isHindi, voiceStyle, sceneKind });
+}
+
 class AndaazAudioController {
   constructor() {
     this.sessionId = 0;
@@ -156,22 +147,35 @@ class AndaazAudioController {
     this.audioCtx = null;
     this.analyser = null;
     this.gainNode = null;
+    this.activeUtterance = null;
     this.rafId = null;
     this.keepAliveId = null;
+    this.speakDelayId = null;
     this.cachedVoices = [];
     this.unlocked = false;
     this.muted = false;
     this.sfxMuted = false;
     this.usingAudioEl = false;
     this.usingSpeech = false;
+    this.isActiveSession = false;
     this.playbackSpeed = 1;
     this.elapsedBeforePauseMs = 0;
     this.clauseProgressFloor = 0;
     this.timelineStart = 0;
     this.timelineDuration = 8000;
-    this.listeners = new Set();
+    this.voiceListeners = new Set();
+    this.diagListeners = new Set();
 
-    // Real-time lip-sync state for both MP3 frequency analysis & speechSynthesis word cues
+    // Diagnostics state
+    this.diagnostics = {
+      engine: 'Browser TTS', // 'Real MP3' | 'Cloud Neural' | 'Browser TTS'
+      status: 'Ready', // 'Ready' | 'Speaking' | 'Paused' | 'Blocked' | 'Error'
+      error: '',
+      voiceName: 'Detecting Hindi Voice...',
+      tierLabel: 'Browser Fallback',
+    };
+
+    // Lip-sync state
     this.currentViseme = 'rest';
     this.currentAmplitude = 0;
     this.currentEmphasize = false;
@@ -184,7 +188,6 @@ class AndaazAudioController {
     this.clauseWords = [];
     this.clauseWordIdx = 1;
     this.sawBoundary = false;
-    this.lastKeepAliveMs = 0;
 
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       const load = () => {
@@ -193,45 +196,104 @@ class AndaazAudioController {
           this.cachedVoices = [...list].sort(
             (a, b) => scoreIndianWomanVoice(b) - scoreIndianWomanVoice(a)
           );
-          this.listeners.forEach((cb) => cb(this.cachedVoices));
+          const best = pickBestIndianWomanVoice(this.cachedVoices);
+          if (best && this.diagnostics.status === 'Ready') {
+            this.updateDiagnostics({
+              voiceName: `${best.name} (${best.lang})`,
+            });
+          }
+          this.voiceListeners.forEach((cb) => cb(this.cachedVoices));
         }
       };
       load();
       window.speechSynthesis.addEventListener?.('voiceschanged', load);
+      // Safety fallback check after 500ms in case voiceschanged never fires
+      window.setTimeout(load, 500);
     }
+
+    // Hydrate any user-recorded IndexedDB clips into memory synchronously after init
+    void this.hydrateSavedClips();
+  }
+
+  async hydrateSavedClips() {
+    if (typeof window === 'undefined') return;
+    try {
+      const meta = await listSavedVoiceMeta();
+      for (const [key, info] of Object.entries(meta || {})) {
+        if (info?.source === 'user_recording' && !registeredClipCache.has(key)) {
+          const saved = await getVoiceClip(key);
+          if (saved?.blob) {
+            registeredClipCache.set(key, {
+              url: URL.createObjectURL(saved.blob),
+              label: 'My Recorded Voice · Warm EQ',
+              tier: 'Real Recording',
+            });
+          }
+        }
+      }
+    } catch {
+      // IndexedDB optional
+    }
+  }
+
+  registerClip(sceneKey, url, label = 'My Recorded Voice · Warm EQ', tier = 'Real Recording') {
+    if (!sceneKey) return;
+    if (!url) {
+      registeredClipCache.delete(sceneKey);
+      return;
+    }
+    registeredClipCache.set(sceneKey, { url, label, tier });
   }
 
   subscribeVoices(cb) {
-    this.listeners.add(cb);
+    this.voiceListeners.add(cb);
     if (this.cachedVoices.length > 0) cb(this.cachedVoices);
-    return () => this.listeners.delete(cb);
+    return () => this.voiceListeners.delete(cb);
+  }
+
+  subscribeDiagnostics(cb) {
+    this.diagListeners.add(cb);
+    cb({ ...this.diagnostics });
+    return () => this.diagListeners.delete(cb);
+  }
+
+  updateDiagnostics(patch) {
+    this.diagnostics = { ...this.diagnostics, ...patch };
+    const snap = { ...this.diagnostics };
+    this.diagListeners.forEach((cb) => cb(snap));
+  }
+
+  getDiagnostics() {
+    return { ...this.diagnostics };
+  }
+
+  getVoicesSync() {
+    if (this.cachedVoices.length > 0) return this.cachedVoices;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      const now = window.speechSynthesis.getVoices();
+      if (now.length > 0) {
+        this.cachedVoices = [...now].sort(
+          (a, b) => scoreIndianWomanVoice(b) - scoreIndianWomanVoice(a)
+        );
+      }
+    }
+    return this.cachedVoices;
   }
 
   async ensureVoicesLoaded() {
-    if (this.cachedVoices.length > 0) return this.cachedVoices;
+    const sync = this.getVoicesSync();
+    if (sync.length > 0) return sync;
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
-
-    const now = window.speechSynthesis.getVoices();
-    if (now.length > 0) {
-      this.cachedVoices = [...now].sort(
-        (a, b) => scoreIndianWomanVoice(b) - scoreIndianWomanVoice(a)
-      );
-      return this.cachedVoices;
-    }
 
     return new Promise((resolve) => {
       let done = false;
       const finish = () => {
         if (done) return;
         done = true;
-        const list = window.speechSynthesis.getVoices();
-        this.cachedVoices = [...list].sort(
-          (a, b) => scoreIndianWomanVoice(b) - scoreIndianWomanVoice(a)
-        );
-        resolve(this.cachedVoices);
+        resolve(this.getVoicesSync());
       };
       window.speechSynthesis.addEventListener?.('voiceschanged', finish, { once: true });
-      window.setTimeout(finish, 800);
+      window.setTimeout(finish, 500);
     });
   }
 
@@ -242,21 +304,17 @@ class AndaazAudioController {
       if (Ctx) this.audioCtx = new Ctx();
     }
     if (this.audioCtx && this.audioCtx.state === 'suspended') {
-      void this.audioCtx.resume();
+      void this.audioCtx.resume().catch(() => {});
     }
     return this.audioCtx;
   }
 
-  /**
-   * Unlocks Web Audio & speechSynthesis cleanly without queueing a silent dummy utterance
-   * (dummy space utterances + immediate cancel() can wedge Chrome/Edge synthesis queues).
-   */
   unlock() {
     if (typeof window === 'undefined') return;
     this.ensureAudioContext();
     if ('speechSynthesis' in window) {
       try {
-        window.speechSynthesis.getVoices();
+        this.getVoicesSync();
         if (window.speechSynthesis.paused) {
           window.speechSynthesis.resume();
         }
@@ -271,9 +329,6 @@ class AndaazAudioController {
     this.sfxMuted = Boolean(muted);
   }
 
-  /**
-   * Ultra-subtle, warm ceramic/bell UI chime for step completions & Check My Pan verdicts.
-   */
   playKitchenChime(kind = 'step_done') {
     if (this.muted || this.sfxMuted || typeof window === 'undefined') return;
     try {
@@ -296,17 +351,17 @@ class AndaazAudioController {
       };
 
       if (kind === 'verdict_ready') {
-        playTone(659.25, 0, 0.24, 0.045); // E5
-        playTone(880, 0.08, 0.36, 0.05); // A5
+        playTone(659.25, 0, 0.24, 0.045);
+        playTone(880, 0.08, 0.36, 0.05);
       } else if (kind === 'verdict_wait') {
-        playTone(440, 0, 0.2, 0.036); // gentle A4 tap
+        playTone(440, 0, 0.2, 0.036);
       } else if (kind === 'dish_ready') {
-        playTone(523.25, 0, 0.28, 0.045); // C5
-        playTone(659.25, 0.1, 0.3, 0.045); // E5
-        playTone(783.99, 0.21, 0.48, 0.05); // G5
+        playTone(523.25, 0, 0.28, 0.045);
+        playTone(659.25, 0.1, 0.3, 0.045);
+        playTone(783.99, 0.21, 0.48, 0.05);
       } else {
-        playTone(587.33, 0, 0.18, 0.03); // warm soft D5 step chime
-        playTone(783.99, 0.07, 0.28, 0.028); // G5
+        playTone(587.33, 0, 0.18, 0.03);
+        playTone(783.99, 0.07, 0.28, 0.028);
       }
     } catch {
       // Never break UX on chime failure
@@ -322,6 +377,25 @@ class AndaazAudioController {
       window.clearInterval(this.keepAliveId);
       this.keepAliveId = null;
     }
+    if (this.speakDelayId !== null) {
+      window.clearTimeout(this.speakDelayId);
+      this.speakDelayId = null;
+    }
+  }
+
+  startSpeechKeepAlive() {
+    if (this.keepAliveId !== null) window.clearInterval(this.keepAliveId);
+    // Safe Chrome/Edge 10s keep-alive: ONLY calls resume() while speaking && !paused
+    this.keepAliveId = window.setInterval(() => {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+      if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+        try {
+          window.speechSynthesis.resume();
+        } catch {
+          // Ignore keep-alive quirk
+        }
+      }
+    }, 10000);
   }
 
   resetLipSync() {
@@ -334,15 +408,11 @@ class AndaazAudioController {
     this.clauseWords = [];
     this.clauseWordIdx = 1;
     this.sawBoundary = false;
-    this.lastKeepAliveMs = 0;
   }
 
-  /**
-   * Cancels active playback cleanly with a 60ms queue-reset buffer for glitch-free scrubbing.
-   */
   async prepareSeekReset() {
-    this.stop();
-    await delay(60);
+    this.stop(true);
+    await delay(100);
   }
 
   getLiveTelemetry() {
@@ -358,24 +428,43 @@ class AndaazAudioController {
     };
   }
 
-  stop() {
+  hasActivePlayback() {
+    return Boolean(
+      this.isActiveSession ||
+        this.usingAudioEl ||
+        this.usingSpeech ||
+        (typeof window !== 'undefined' &&
+          'speechSynthesis' in window &&
+          (window.speechSynthesis.speaking || window.speechSynthesis.pending))
+    );
+  }
+
+  /**
+   * Stops playback cleanly. Set `forceCancel = false` inside StrictMode mount cleanups
+   * so idle mounts NEVER issue destructive `speechSynthesis.cancel()` calls.
+   */
+  stop(forceCancel = true) {
+    const hadActive = this.hasActivePlayback();
     this.sessionId += 1;
+    this.isActiveSession = false;
     this.clearTimers();
     this.resetLipSync();
     this.elapsedBeforePauseMs = 0;
     this.clauseProgressFloor = 0;
     this.timelineStart = 0;
+
     if (this.gainNode && this.audioCtx) {
       try {
         const now = this.audioCtx.currentTime;
         this.gainNode.gain.cancelScheduledValues(now);
         this.gainNode.gain.setValueAtTime(this.gainNode.gain.value || 1, now);
-        this.gainNode.gain.linearRampToValueAtTime(0.0001, now + 0.055);
+        this.gainNode.gain.linearRampToValueAtTime(0.0001, now + 0.045);
       } catch {
-        // Ignore fade-out quirks
+        // Ignore fade-out quirk
       }
       this.gainNode = null;
     }
+
     if (this.audioEl) {
       this.audioEl.pause();
       try {
@@ -387,11 +476,25 @@ class AndaazAudioController {
       this.audioEl = null;
     }
     this.analyser = null;
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+
+    if (forceCancel && hadActive && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore cancel quirk
+      }
+    }
+
+    this.activeUtterance = null;
+    if (typeof window !== 'undefined') {
+      window.__activeAndaazUtterance = null;
     }
     this.usingAudioEl = false;
     this.usingSpeech = false;
+
+    if (this.diagnostics.status === 'Speaking' || this.diagnostics.status === 'Paused') {
+      this.updateDiagnostics({ status: 'Ready' });
+    }
   }
 
   setMuted(muted) {
@@ -400,8 +503,13 @@ class AndaazAudioController {
     if (muted) {
       this.resetLipSync();
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // Ignore
+        }
       }
+      this.updateDiagnostics({ status: 'Paused' });
     }
   }
 
@@ -413,9 +521,6 @@ class AndaazAudioController {
     }
   }
 
-  /**
-   * Maps Web Audio speech spectrum (300Hz–3kHz) into smooth, realistic viseme states.
-   */
   sampleAnalyserLipSync(nowMs) {
     if (!this.analyser || this.muted) {
       this.currentAmplitude = 0;
@@ -423,43 +528,30 @@ class AndaazAudioController {
       return { amplitude: 0, viseme: 'rest' };
     }
 
-    const freqLen = this.analyser.frequencyBinCount; // 128 bins for fftSize=256
+    const freqLen = this.analyser.frequencyBinCount;
     const bins = new Uint8Array(freqLen);
     this.analyser.getByteFrequencyData(bins);
 
     const sampleRate = this.audioCtx?.sampleRate || 48000;
     const binHz = sampleRate / (freqLen * 2);
 
-    let lowSum = 0;
-    let lowCount = 0;
-    let midSum = 0;
-    let midCount = 0;
-    let highSum = 0;
-    let highCount = 0;
+    let lowSum = 0, lowCount = 0;
+    let midSum = 0, midCount = 0;
+    let highSum = 0, highCount = 0;
 
     for (let i = 1; i < freqLen; i++) {
       const hz = i * binHz;
       const val = bins[i] / 255;
-      if (hz >= 220 && hz < 680) {
-        lowSum += val;
-        lowCount++;
-      } else if (hz >= 680 && hz < 1850) {
-        midSum += val;
-        midCount++;
-      } else if (hz >= 1850 && hz <= 3400) {
-        highSum += val;
-        highCount++;
-      }
+      if (hz >= 220 && hz < 680) { lowSum += val; lowCount++; }
+      else if (hz >= 680 && hz < 1850) { midSum += val; midCount++; }
+      else if (hz >= 1850 && hz <= 3400) { highSum += val; highCount++; }
     }
 
     const low = lowCount ? lowSum / lowCount : 0;
     const mid = midCount ? midSum / midCount : 0;
     const high = highCount ? highSum / highCount : 0;
-
-    // Weighted RMS amplitude focused cleanly on human voice range (300Hz–3kHz)
     const rawRms = Math.min(1, (low * 0.34 + mid * 0.44 + high * 0.22) * 1.9);
-    // Low-pass smoothing (alpha = 0.2) prevents jittery lip flapping
-    const rms = this.currentAmplitude + (rawRms - this.currentAmplitude) * 0.2;
+    const rms = this.currentAmplitude + (rawRms - this.currentAmplitude) * 0.22;
     const total = Math.max(0.001, low + mid + high);
     const highRatio = high / total;
     const lowMidRatio = (low + mid * 0.65) / total;
@@ -468,18 +560,12 @@ class AndaazAudioController {
     if (rms < 0.065) {
       nextViseme = 'rest';
     } else if (nowMs >= this.visemeHoldUntil) {
-      if (rms < 0.14) {
-        nextViseme = this.currentViseme === 'open_ah' ? 'closed_mbp' : 'slight';
-      } else if (highRatio > 0.34) {
-        nextViseme = 'wide_ee';
-      } else if (lowMidRatio > 0.68 && rms < 0.42) {
-        nextViseme = 'round_oo';
-      } else if (rms > 0.34 || mid > 0.28) {
-        nextViseme = 'open_ah';
-      } else {
-        nextViseme = 'slight';
-      }
-      this.visemeHoldUntil = nowMs + 52;
+      if (rms < 0.14) nextViseme = this.currentViseme === 'open_ah' ? 'closed_mbp' : 'slight';
+      else if (highRatio > 0.34) nextViseme = 'wide_ee';
+      else if (lowMidRatio > 0.68 && rms < 0.42) nextViseme = 'round_oo';
+      else if (rms > 0.34 || mid > 0.28) nextViseme = 'open_ah';
+      else nextViseme = 'slight';
+      this.visemeHoldUntil = nowMs + 55;
     }
 
     this.currentAmplitude = rms;
@@ -489,13 +575,13 @@ class AndaazAudioController {
   }
 
   startWavePulse(activeSession, fallbackDurationMs, callbacks, preserveElapsed = false) {
-    this.clearTimers();
+    if (this.rafId !== null) window.cancelAnimationFrame(this.rafId);
     if (!preserveElapsed) {
       this.elapsedBeforePauseMs = 0;
       this.clauseProgressFloor = 0;
     }
     this.timelineStart = performance.now();
-    this.timelineDuration = Math.max(2500, fallbackDurationMs || 8000);
+    this.timelineDuration = Math.max(1800, fallbackDurationMs || 5000);
 
     const emitFrame = (amp, viseme, emphasize) => {
       callbacks.onAmplitude?.(amp);
@@ -507,7 +593,6 @@ class AndaazAudioController {
       if (this.sessionId !== activeSession) return;
       const nowMs = performance.now();
 
-      // Mode A: Real human MP3 / Sarvam WAV via Web Audio AnalyserNode
       if (this.usingAudioEl && this.audioEl) {
         const el = this.audioEl;
         if (el.duration && Number.isFinite(el.duration)) {
@@ -518,7 +603,12 @@ class AndaazAudioController {
             const { amplitude, viseme } = this.sampleAnalyserLipSync(nowMs);
             emitFrame(amplitude, viseme, this.currentEmphasize);
           } else {
-            emitFrame(0, 'rest', false);
+            // Audio element playing directly without Web Audio analyser (no CORS): gentle live pulse
+            const wave = 0.42 + 0.24 * Math.sin(nowMs * 0.014) + 0.14 * Math.cos(nowMs * 0.029);
+            const v = wave > 0.56 ? 'open_ah' : wave > 0.4 ? 'slight' : 'closed_mbp';
+            this.currentAmplitude = wave;
+            this.currentViseme = v;
+            emitFrame(wave, v, wave > 0.65);
           }
           this.rafId = window.requestAnimationFrame(tick);
         } else {
@@ -527,39 +617,19 @@ class AndaazAudioController {
         return;
       }
 
-      // Mode B: speechSynthesis fallback driven by word boundary + single-rAF cadence (zero setInterval!)
       if (this.usingSpeech && !this.muted) {
-        // Chrome-only ~15s cutoff keep-alive (skip on Edge so Swara Online is never chopped mid-word!)
-        const isEdge = typeof navigator !== 'undefined' && /Edg\//.test(navigator.userAgent);
-        if (
-          !isEdge &&
-          typeof window !== 'undefined' &&
-          'speechSynthesis' in window &&
-          window.speechSynthesis.speaking &&
-          nowMs - this.lastKeepAliveMs >= 11500
-        ) {
-          this.lastKeepAliveMs = nowMs;
-          if (window.speechSynthesis.paused) {
-            window.speechSynthesis.resume();
-          } else {
-            window.speechSynthesis.pause();
-            window.speechSynthesis.resume();
-          }
-        }
-
         if (this.speechPauseGap || this.inSpeechSilence) {
           this.currentViseme = 'rest';
           this.currentAmplitude = 0;
           emitFrame(0, 'rest', false);
         } else {
           const wordElapsed = Math.max(0, nowMs - this.activeWordStart);
-          // Fallback word advance when remote voices omit onboundary events
           if (!this.sawBoundary && wordElapsed >= this.activeWordDurMs) {
             if (this.clauseWordIdx < this.clauseWords.length) {
               const nextWord = this.clauseWords[this.clauseWordIdx++];
               this.activeWordSeq = wordToVisemeSequence(nextWord);
               this.activeWordStart = nowMs;
-              this.activeWordDurMs = Math.max(210, Math.min(460, nextWord.length * 65));
+              this.activeWordDurMs = Math.max(190, Math.min(440, nextWord.length * 64));
               this.currentEmphasize = MEASUREMENT_TOKEN_RE.test(nextWord);
             } else {
               this.speechPauseGap = true;
@@ -567,25 +637,24 @@ class AndaazAudioController {
           }
 
           const clampedElapsed = Math.max(0, nowMs - this.activeWordStart);
-          const ratio = Math.min(0.999, clampedElapsed / Math.max(120, this.activeWordDurMs));
+          const ratio = Math.min(0.999, clampedElapsed / Math.max(110, this.activeWordDurMs));
           const seq = this.activeWordSeq;
           const v = seq[Math.min(seq.length - 1, Math.floor(ratio * seq.length))] || 'slight';
           const ampMap = {
             rest: 0,
-            closed_mbp: 0.14,
-            slight: 0.42,
-            round_oo: 0.58,
-            wide_ee: 0.68,
+            closed_mbp: 0.16,
+            slight: 0.44,
+            round_oo: 0.6,
+            wide_ee: 0.7,
             open_ah: 0.88,
           };
           const pulse = 0.86 + 0.14 * Math.sin(nowMs * 0.022);
-          const targetAmp = Math.min(1, (ampMap[v] || 0.35) * pulse);
-          const smoothAmp = this.currentAmplitude + (targetAmp - this.currentAmplitude) * 0.2;
+          const targetAmp = Math.min(1, (ampMap[v] || 0.36) * pulse);
+          const smoothAmp = this.currentAmplitude + (targetAmp - this.currentAmplitude) * 0.22;
           this.currentViseme = v;
           this.currentAmplitude = smoothAmp;
           emitFrame(smoothAmp, v, this.currentEmphasize);
         }
-        // Smooth progress tracking synced with real clause progress floor & pause/speed state
         const totalElapsedMs =
           this.elapsedBeforePauseMs + (nowMs - this.timelineStart) * (this.playbackSpeed || 1);
         const estRatio = Math.min(0.97, totalElapsedMs / Math.max(1000, this.timelineDuration));
@@ -594,7 +663,7 @@ class AndaazAudioController {
         return;
       }
 
-      // Mode C: Silent timeline fallback (muted)
+      // Silent muted timeline fallback
       const elapsed =
         this.elapsedBeforePauseMs + (nowMs - this.timelineStart) * (this.playbackSpeed || 1);
       const ratio = Math.min(1, elapsed / this.timelineDuration);
@@ -611,133 +680,453 @@ class AndaazAudioController {
   }
 
   /**
-   * Routes Tier 1 / Tier 2 audio through the Broadcast-Warm Web Audio mastering chain:
-   * 85Hz high-pass → 220Hz warmth shelf (+1.8dB) → 2.8kHz presence (+2.0dB) →
-   * DynamicsCompressor → GainNode (40ms fade-in / 60ms fade-out) → AnalyserNode (fftSize 256).
+   * Loads & plays a real MP3/blob safely.
+   * STRICT RULE: NEVER calls `createMediaElementSource()` until `readyState >= 2` is confirmed!
    */
   async playAudioElement(url, activeSession, callbacks, label, tier = 'Real Recording') {
-    if (this.sessionId !== activeSession) return false;
+    if (this.sessionId !== activeSession || !url || probedMissingUrls.has(url)) return false;
 
-    const tryPlay = async (withCors) => {
-      const audio = new Audio();
-      if (withCors && !url.startsWith('blob:') && !url.startsWith('data:')) {
-        audio.crossOrigin = 'anonymous';
+    const audio = new Audio();
+    const isLocalBlob = url.startsWith('blob:') || url.startsWith('data:');
+    if (!isLocalBlob) {
+      audio.crossOrigin = 'anonymous';
+    }
+    audio.preload = 'auto';
+    audio.muted = this.muted;
+    audio.playbackRate = this.playbackSpeed || 1;
+    audio.src = url;
+
+    // Wait cleanly for readyState >= 2 (loadeddata / canplay) before attaching Web Audio!
+    const loaded = await new Promise((resolve) => {
+      if (audio.readyState >= 2) {
+        resolve(true);
+        return;
       }
-      audio.src = url;
-      audio.muted = this.muted;
-      audio.playbackRate = this.playbackSpeed || 1;
-      audio.preload = 'auto';
-      this.audioEl = audio;
-      this.usingAudioEl = true;
-      this.usingSpeech = false;
-      this.analyser = null;
-      this.gainNode = null;
-
-      if (withCors) {
-        const ctx = this.ensureAudioContext();
-        if (ctx) {
-          try {
-            const src = ctx.createMediaElementSource(audio);
-
-            // 1. High-pass filter (~85Hz) clears low rumble / muddiness
-            const highPass = ctx.createBiquadFilter();
-            highPass.type = 'highpass';
-            highPass.frequency.value = 85;
-            highPass.Q.value = 0.7;
-
-            // 2. Subtle warmth low-shelf (~220Hz, +1.8dB) for full friendly creator tone
-            const warmth = ctx.createBiquadFilter();
-            warmth.type = 'lowshelf';
-            warmth.frequency.value = 220;
-            warmth.gain.value = 1.8;
-
-            // 3. Soft vocal presence lift (~2.8kHz, +2.0dB)
-            const presence = ctx.createBiquadFilter();
-            presence.type = 'peaking';
-            presence.frequency.value = 2800;
-            presence.Q.value = 1.0;
-            presence.gain.value = 2.0;
-
-            // 4. Gentle DynamicsCompressor for even volume across steps
-            const comp = ctx.createDynamicsCompressor();
-            comp.threshold.value = -18;
-            comp.knee.value = 18;
-            comp.ratio.value = 3.5;
-            comp.attack.value = 0.008;
-            comp.release.value = 0.14;
-
-            // 5. GainNode for click-free 40ms fade-in & 60ms fade-out
-            const gain = ctx.createGain();
-            gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-            gain.gain.linearRampToValueAtTime(1.0, ctx.currentTime + 0.04);
-            this.gainNode = gain;
-
-            // 6. AnalyserNode for tight 60fps speech-band lip-sync
-            const analyser = ctx.createAnalyser();
-            analyser.fftSize = 256;
-            analyser.smoothingTimeConstant = 0.45;
-
-            src.connect(highPass);
-            highPass.connect(warmth);
-            warmth.connect(presence);
-            presence.connect(comp);
-            comp.connect(gain);
-            gain.connect(analyser);
-            analyser.connect(ctx.destination);
-            this.analyser = analyser;
-          } catch {
-            this.analyser = null;
-            this.gainNode = null;
-          }
-        }
-      }
-
-      audio.onended = () => {
-        if (this.sessionId !== activeSession) return;
-        this.clearTimers();
-        this.resetLipSync();
-        callbacks.onProgress?.(1);
-        callbacks.onAmplitude?.(0);
-        callbacks.onViseme?.('rest');
-        callbacks.onEmphasis?.(false);
-        callbacks.onEnd?.();
+      let settled = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        audio.removeEventListener('loadeddata', onOk);
+        audio.removeEventListener('canplay', onOk);
+        audio.removeEventListener('error', onErr);
+        resolve(ok);
       };
+      const onOk = () => done(audio.readyState >= 2);
+      const onErr = () => done(false);
+      const timer = window.setTimeout(() => done(audio.readyState >= 2), 2500);
+      audio.addEventListener('loadeddata', onOk, { once: true });
+      audio.addEventListener('canplay', onOk, { once: true });
+      audio.addEventListener('error', onErr, { once: true });
+      try {
+        audio.load();
+      } catch {
+        done(false);
+      }
+    });
 
+    if (this.sessionId !== activeSession) return false;
+    if (!loaded || audio.readyState < 2) {
+      probedMissingUrls.add(url);
+      audio.src = '';
+      return false;
+    }
+
+    this.audioEl = audio;
+    this.usingAudioEl = true;
+    this.usingSpeech = false;
+    this.isActiveSession = true;
+    this.analyser = null;
+    this.gainNode = null;
+
+    // Safe to attach Web Audio mastering chain ONLY after readyState >= 2 confirmed!
+    const ctx = this.ensureAudioContext();
+    if (ctx && (isLocalBlob || audio.crossOrigin === 'anonymous')) {
+      try {
+        const src = ctx.createMediaElementSource(audio);
+        const highPass = ctx.createBiquadFilter();
+        highPass.type = 'highpass';
+        highPass.frequency.value = 85;
+        highPass.Q.value = 0.7;
+
+        const warmth = ctx.createBiquadFilter();
+        warmth.type = 'lowshelf';
+        warmth.frequency.value = 220;
+        warmth.gain.value = 1.8;
+
+        const presence = ctx.createBiquadFilter();
+        presence.type = 'peaking';
+        presence.frequency.value = 2800;
+        presence.Q.value = 1.0;
+        presence.gain.value = 2.0;
+
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.value = -18;
+        comp.knee.value = 18;
+        comp.ratio.value = 3.5;
+        comp.attack.value = 0.008;
+        comp.release.value = 0.14;
+
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+        gain.gain.linearRampToValueAtTime(1.0, ctx.currentTime + 0.04);
+        this.gainNode = gain;
+
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.45;
+
+        src.connect(highPass);
+        highPass.connect(warmth);
+        warmth.connect(presence);
+        presence.connect(comp);
+        comp.connect(gain);
+        gain.connect(analyser);
+        analyser.connect(ctx.destination);
+        this.analyser = analyser;
+      } catch {
+        this.analyser = null;
+        this.gainNode = null;
+      }
+    }
+
+    audio.onended = () => {
+      if (this.sessionId !== activeSession) return;
+      this.clearTimers();
+      this.resetLipSync();
+      this.isActiveSession = false;
+      this.updateDiagnostics({ status: 'Ready' });
+      callbacks.onProgress?.(1);
+      callbacks.onAmplitude?.(0);
+      callbacks.onViseme?.('rest');
+      callbacks.onEmphasis?.(false);
+      callbacks.onEnd?.();
+    };
+
+    try {
       await audio.play();
       if (this.sessionId !== activeSession) return false;
+      const engine = tier === 'Cloud Neural' ? 'Cloud Neural' : 'Real MP3';
+      this.updateDiagnostics({ engine, status: 'Speaking', error: '', voiceName: label, tierLabel: tier });
       callbacks.onVoiceTier?.(tier);
       callbacks.onVoiceLabel?.(label);
       callbacks.onBlocked?.(false);
       callbacks.onStart?.();
-      this.startWavePulse(activeSession, 8000, callbacks);
+      this.startWavePulse(activeSession, Math.max(2000, (audio.duration || 5) * 1000), callbacks);
       return true;
-    };
-
-    try {
-      return await tryPlay(true);
-    } catch {
-      try {
-        if (this.sessionId !== activeSession) return false;
-        return await tryPlay(false);
-      } catch {
-        this.usingAudioEl = false;
-        this.analyser = null;
-        this.gainNode = null;
-        callbacks.onBlocked?.(true);
-        return false;
-      }
+    } catch (err) {
+      this.usingAudioEl = false;
+      this.analyser = null;
+      this.gainNode = null;
+      this.updateDiagnostics({ status: 'Blocked', error: err?.name || 'play-blocked' });
+      return false;
     }
   }
 
-  async playScene({
+  /**
+   * Core synchronous-friendly speechSynthesis runner (Tier 3).
+   * Fires `speak()` synchronously inside click gestures when nothing is already playing,
+   * OR after a clean 100ms reset timeout when replacing active speech!
+   */
+  runBrowserSpeech({
+    activeSession,
+    spokenHi,
+    spokenEn,
+    textHinglish,
+    fallbackDurationMs,
+    preferredVoiceURI,
+    voiceStyle,
+    sceneKind,
+    callbacks,
+    waitBeforeSpeakMs = 0,
+  }) {
+    const startWithVoices = (voices) => {
+      if (this.sessionId !== activeSession) return;
+
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        this.updateDiagnostics({
+          engine: 'Browser TTS',
+          status: 'Error',
+          error: 'speechSynthesis not supported',
+          voiceName: 'Unavailable',
+          tierLabel: 'Browser Fallback',
+        });
+        callbacks.onBlocked?.(true);
+        return;
+      }
+
+      const chosen = pickBestIndianWomanVoice(voices, preferredVoiceURI);
+      const localBackup =
+        voices.find((v) => v.localService && v.lang.toLowerCase().startsWith('hi')) ||
+        voices.find((v) => v.localService && v.lang.toLowerCase().startsWith('en-in')) ||
+        voices.find((v) => v.voiceURI !== chosen?.voiceURI) ||
+        null;
+
+      const voiceLabel = chosen ? `${chosen.name} (${chosen.lang})` : 'System Default Voice';
+      const isHindi = chosen ? chosen.lang.toLowerCase().startsWith('hi') : true;
+      const normalized = isHindi ? spokenHi : spokenEn;
+      const clauses =
+        normalized.clauses && normalized.clauses.length
+          ? normalized.clauses
+          : splitIntoNaturalClauses(normalized.text);
+      const totalChars = Math.max(1, normalized.text.length);
+
+      this.usingAudioEl = false;
+      this.usingSpeech = true;
+      this.isActiveSession = true;
+      this.speechPauseGap = false;
+      this.inSpeechSilence = false;
+
+      this.updateDiagnostics({
+        engine: 'Browser TTS',
+        status: this.muted ? 'Paused' : 'Speaking',
+        error: '',
+        voiceName: voiceLabel,
+        tierLabel: 'Browser Fallback',
+      });
+
+      callbacks.onVoiceTier?.('Browser Fallback');
+      callbacks.onVoiceLabel?.(voiceLabel);
+      callbacks.onBlocked?.(false);
+      callbacks.onStart?.();
+      this.startWavePulse(activeSession, fallbackDurationMs, callbacks);
+
+      if (this.muted) {
+        this.usingSpeech = false;
+        return;
+      }
+
+      if (!clauses.length) {
+        this.clearTimers();
+        this.resetLipSync();
+        this.isActiveSession = false;
+        this.updateDiagnostics({ status: 'Ready' });
+        callbacks.onProgress?.(1);
+        callbacks.onEnd?.();
+        return;
+      }
+
+      this.startSpeechKeepAlive();
+
+      const speakClauseAt = (idx, completedChars) => {
+        if (this.sessionId !== activeSession || this.muted) return;
+        if (idx >= clauses.length) {
+          this.clearTimers();
+          this.resetLipSync();
+          this.isActiveSession = false;
+          this.activeUtterance = null;
+          window.__activeAndaazUtterance = null;
+          this.updateDiagnostics({ status: 'Ready', error: '' });
+          callbacks.onProgress?.(1);
+          callbacks.onAmplitude?.(0);
+          callbacks.onViseme?.('rest');
+          callbacks.onEmphasis?.(false);
+          callbacks.onEnd?.();
+          return;
+        }
+
+        const { text: clause, pauseMs } = clauses[idx];
+        this.clauseProgressFloor = Math.min(0.96, completedChars / totalChars);
+        callbacks.onProgress?.(this.clauseProgressFloor);
+
+        const words = clause.split(/\s+/).filter(Boolean);
+        this.clauseWords = words;
+        this.clauseWordIdx = 1;
+        this.sawBoundary = false;
+
+        const primeWord = (word, approxMs = 280) => {
+          this.speechPauseGap = false;
+          this.activeWordSeq = wordToVisemeSequence(word);
+          this.activeWordStart = performance.now();
+          this.activeWordDurMs = approxMs;
+          this.currentEmphasize = MEASUREMENT_TOKEN_RE.test(word);
+        };
+
+        const fireUtterance = (voiceObj, utterText, allowBackupRetry) => {
+          const utter = new SpeechSynthesisUtterance(utterText);
+          if (voiceObj) utter.voice = voiceObj;
+          utter.lang = voiceObj
+            ? voiceObj.lang.toLowerCase().startsWith('hi')
+              ? 'hi-IN'
+              : voiceObj.lang || 'en-IN'
+            : 'hi-IN';
+          utter.rate = Math.max(0.78, Math.min(1.45, normalized.rate * (this.playbackSpeed || 1)));
+          utter.pitch = normalized.pitch;
+          utter.volume = 1.0;
+
+          // GC-SAFETY: Pin utterance globally so Chromium never kills callbacks mid-sentence!
+          this.activeUtterance = utter;
+          window.__activeAndaazUtterance = utter;
+
+          if (words[0]) primeWord(words[0], 290);
+
+          utter.onstart = () => {
+            if (this.sessionId !== activeSession) return;
+            this.inSpeechSilence = false;
+            this.updateDiagnostics({ status: 'Speaking', error: '' });
+          };
+
+          utter.onboundary = (ev) => {
+            if (this.sessionId !== activeSession) return;
+            this.sawBoundary = true;
+            const word = extractWordAt(utterText, ev.charIndex || 0);
+            primeWord(word, Math.max(180, Math.min(520, word.length * 64)));
+          };
+
+          utter.onpause = () => {
+            this.inSpeechSilence = true;
+            this.currentViseme = 'rest';
+            this.currentAmplitude = 0;
+            this.updateDiagnostics({ status: 'Paused' });
+          };
+
+          utter.onresume = () => {
+            this.inSpeechSilence = false;
+            this.updateDiagnostics({ status: 'Speaking' });
+          };
+
+          let settled = false;
+          const finishClause = (errCode = '') => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(guard);
+            if (this.sessionId !== activeSession) return;
+
+            if (errCode === 'not-allowed') {
+              this.clearTimers();
+              this.usingSpeech = false;
+              this.isActiveSession = false;
+              this.resetLipSync();
+              this.updateDiagnostics({ status: 'Blocked', error: errCode });
+              callbacks.onAmplitude?.(0);
+              callbacks.onViseme?.('rest');
+              callbacks.onEmphasis?.(false);
+              callbacks.onBlocked?.(true);
+              return;
+            }
+
+            if (
+              allowBackupRetry &&
+              errCode &&
+              errCode !== 'interrupted' &&
+              errCode !== 'canceled' &&
+              localBackup &&
+              localBackup.voiceURI !== voiceObj?.voiceURI
+            ) {
+              const backupHi = localBackup.lang.toLowerCase().startsWith('hi');
+              const backupText = backupHi
+                ? clause
+                : getSafeSpokenFallback(textHinglish || clause, false, voiceStyle, sceneKind).text;
+              const bLabel = `${localBackup.name} (${localBackup.lang})`;
+              this.updateDiagnostics({ voiceName: bLabel, error: `retry:${errCode}` });
+              callbacks.onVoiceLabel?.(bLabel);
+              fireUtterance(localBackup, backupText, false);
+              return;
+            }
+
+            const nextCompleted = completedChars + clause.length;
+            if (idx < clauses.length - 1 && !this.muted) {
+              this.speechPauseGap = true;
+              this.currentViseme = 'rest';
+              callbacks.onViseme?.('rest');
+              callbacks.onAmplitude?.(0);
+              callbacks.onEmphasis?.(false);
+              this.speakDelayId = window.setTimeout(() => {
+                speakClauseAt(idx + 1, nextCompleted);
+              }, pauseMs);
+            } else {
+              speakClauseAt(idx + 1, nextCompleted);
+            }
+          };
+
+          utter.onend = () => finishClause('');
+          utter.onerror = (ev) => {
+            const code = ev?.error || 'unknown';
+            if (code === 'interrupted' || code === 'canceled') return;
+            if (code !== 'not-allowed') {
+              this.updateDiagnostics({ status: 'Error', error: code });
+            }
+            finishClause(code);
+          };
+
+          const guard = window.setTimeout(
+            () => finishClause(''),
+            Math.max(4000, utterText.length * 145 + 2600)
+          );
+
+          try {
+            window.speechSynthesis.resume();
+            window.speechSynthesis.speak(utter);
+          } catch (err) {
+            this.updateDiagnostics({ status: 'Error', error: err?.message || 'speak-exception' });
+            finishClause('not-allowed');
+          }
+        };
+
+        fireUtterance(chosen, clause, true);
+      };
+
+      speakClauseAt(0, 0);
+    };
+
+    const launch = () => {
+      const syncVoices = this.getVoicesSync();
+      if (syncVoices.length > 0) {
+        startWithVoices(syncVoices);
+      } else {
+        void this.ensureVoicesLoaded().then(startWithVoices);
+      }
+    };
+
+    if (waitBeforeSpeakMs > 0) {
+      this.speakDelayId = window.setTimeout(launch, waitBeforeSpeakMs);
+    } else {
+      launch();
+    }
+  }
+
+  /**
+   * Direct synchronous Hindi greeting test for the `Test Voice` button in Audio & AWS.
+   */
+  testVoice(preferredVoiceURI, voiceStyle = 'warm_creator') {
+    this.unlock();
+    const hadActive = this.hasActivePlayback();
+    this.stop(true);
+    const activeSession = this.sessionId;
+    const greeting = 'नमस्ते! अंदाज़ से में आपका स्वागत है। आवाज़ बिल्कुल सही चल रही है।';
+    const spokenHi = getSafeSpokenFallback(greeting, true, voiceStyle, 'welcome');
+    const spokenEn = getSafeSpokenFallback(
+      'Namaste! Welcome to AndaaZ Se. Voice playback is working cleanly.',
+      false,
+      voiceStyle,
+      'welcome'
+    );
+
+    this.runBrowserSpeech({
+      activeSession,
+      spokenHi,
+      spokenEn,
+      textHinglish: 'Namaste! Welcome to AndaaZ Se. Voice playback is working cleanly.',
+      fallbackDurationMs: 4500,
+      preferredVoiceURI,
+      voiceStyle,
+      sceneKind: 'welcome',
+      callbacks: {},
+      waitBeforeSpeakMs: hadActive ? 100 : 0,
+    });
+  }
+
+  /**
+   * Plays a scene or CueSegment cleanly.
+   * Synchronous gesture path when no registered local/custom/cloud audio exists!
+   */
+  playScene({
     sceneKey = '',
-    dishId = '',
-    sceneIndex = 0,
-    sceneKind = 'step',
     audioUrl = '',
     textDevanagari = '',
     textHinglish = '',
-    fallbackDurationMs = 8000,
+    sceneKind = 'step',
+    fallbackDurationMs = 5000,
     preferredVoiceURI,
     voiceStyle = 'warm_creator',
     speechRate,
@@ -756,7 +1145,8 @@ class AndaazAudioController {
     onBlocked,
     onEnd,
   }) {
-    this.stop();
+    const hadActive = this.hasActivePlayback();
+    this.stop(true);
     const activeSession = this.sessionId;
     const callbacks = {
       onStart,
@@ -770,97 +1160,156 @@ class AndaazAudioController {
       onEnd,
     };
 
-    const spokenHi = normalizeSpokenScript(textDevanagari, {
-      isHindi: true,
+    const spokenHi = getSafeSpokenFallback(textDevanagari, true, voiceStyle, sceneKind);
+    const spokenEn = getSafeSpokenFallback(
+      textHinglish || textDevanagari,
+      false,
       voiceStyle,
-      sceneKind,
-    });
-    const spokenEn = normalizeSpokenScript(textHinglish || textDevanagari, {
-      isHindi: false,
-      voiceStyle,
-      sceneKind,
-    });
+      sceneKind
+    );
 
-    // TIER 1A: User-recorded/uploaded clip persisted locally in IndexedDB
-    if (sceneKey) {
-      const saved = await getVoiceClip(sceneKey);
-      if (this.sessionId !== activeSession) return;
-      if (saved?.blob && saved.source === 'user_recording') {
-        const blobUrl = URL.createObjectURL(saved.blob);
-        const played = await this.playAudioElement(
-          blobUrl,
-          activeSession,
-          callbacks,
-          'My Recorded Voice · Warm EQ',
-          'Real Recording'
-        );
-        if (played) return;
-      }
-    }
-
-    // TIER 1B: Explicit custom URL (S3 / CloudFront / static public/audio/<dishId>/scene-<index>.mp3)
-    const candidateUrls = [];
-    if (audioUrl) candidateUrls.push(audioUrl);
-    if (dishId && Number.isFinite(sceneIndex)) {
-      candidateUrls.push(`/audio/${dishId}/scene-${sceneIndex}.mp3`);
-    }
-    for (const candidate of candidateUrls) {
-      try {
-        if (candidate.startsWith('blob:') || candidate.startsWith('data:')) {
-          const ok = await this.playAudioElement(
-            candidate,
+    // 1. Check in-memory registered Tier 1 recording (instant, zero 404 HEAD!)
+    const registered = registeredClipCache.get(sceneKey);
+    const directUrl = audioUrl || registered?.url || '';
+    if (directUrl && !probedMissingUrls.has(directUrl)) {
+      void this.playAudioElement(
+        directUrl,
+        activeSession,
+        callbacks,
+        registered?.label || 'Studio MP3 · Warm EQ',
+        registered?.tier || 'Real Recording'
+      ).then((ok) => {
+        if (!ok && this.sessionId === activeSession) {
+          this.runBrowserSpeech({
             activeSession,
+            spokenHi,
+            spokenEn,
+            textHinglish,
+            fallbackDurationMs,
+            preferredVoiceURI,
+            voiceStyle,
+            sceneKind,
             callbacks,
-            'Human Studio Recording · Warm EQ',
-            'Real Recording'
-          );
-          if (ok) return;
-          continue;
+            waitBeforeSpeakMs: 60,
+          });
         }
-        const head = await fetch(candidate, { method: 'HEAD' });
-        const ct = head.headers.get('content-type') || '';
-        if (head.ok && (ct.startsWith('audio/') || ct.includes('octet-stream'))) {
-          const ok = await this.playAudioElement(
-            candidate,
-            activeSession,
-            callbacks,
-            'Studio MP3 · Warm EQ',
-            'Real Recording'
-          );
-          if (ok) return;
-        }
-      } catch {
-        // Proceed to next Tier 1 candidate / Tier 2
-      }
+      });
+      return;
     }
 
-    // TIER 2A: Cached Cloud Neural TTS blob (memory or IndexedDB — zero repeat latency/cost!)
+    // 2. Check configured Tier 2 Cloud Neural proxy (ONLY when user actually configured a URL!)
     const cloudCacheKey = `cloud:${cloudTtsProvider}:${voiceStyle}:${sceneKey || spokenHi.text.slice(0, 64)}`;
     if (cloudBlobUrlCache.has(cloudCacheKey)) {
-      const ok = await this.playAudioElement(
+      void this.playAudioElement(
         cloudBlobUrlCache.get(cloudCacheKey),
         activeSession,
         callbacks,
         `Cloud Neural (${cloudTtsProvider}) · Cached`,
         'Cloud Neural'
-      );
-      if (ok) return;
-    } else if (cloudTtsProxyUrl && cloudTtsProxyUrl.trim()) {
-      const cached = await getVoiceClip(cloudCacheKey);
-      if (cached?.blob) {
-        const u = URL.createObjectURL(cached.blob);
-        cloudBlobUrlCache.set(cloudCacheKey, u);
-        const ok = await this.playAudioElement(
-          u,
-          activeSession,
-          callbacks,
-          `Cloud Neural (${cloudTtsProvider}) · Cached`,
-          'Cloud Neural'
-        );
-        if (ok) return;
-      }
-      // Call backend proxy (AWS Polly Kajal / Sarvam / ElevenLabs — ZERO secrets in frontend!)
+      ).then((ok) => {
+        if (!ok && this.sessionId === activeSession) {
+          this.runBrowserSpeech({
+            activeSession,
+            spokenHi,
+            spokenEn,
+            textHinglish,
+            fallbackDurationMs,
+            preferredVoiceURI,
+            voiceStyle,
+            sceneKind,
+            callbacks,
+            waitBeforeSpeakMs: 60,
+          });
+        }
+      });
+      return;
+    }
+
+    if ((cloudTtsProxyUrl && cloudTtsProxyUrl.trim()) || (sarvamApiKey && sarvamApiKey.trim())) {
+      void this.tryCloudThenFallback({
+        activeSession,
+        cloudCacheKey,
+        cloudTtsProxyUrl,
+        cloudTtsProvider,
+        sarvamApiKey,
+        sarvamSpeaker,
+        spokenHi,
+        spokenEn,
+        textHinglish,
+        fallbackDurationMs,
+        preferredVoiceURI,
+        voiceStyle,
+        speechRate,
+        sceneKind,
+        callbacks,
+      });
+      return;
+    }
+
+    if (strictHumanOnly) {
+      this.usingAudioEl = false;
+      this.usingSpeech = false;
+      this.updateDiagnostics({
+        engine: 'Real MP3',
+        status: 'Ready',
+        voiceName: 'Human Track Ready (Drop MP3 / S3)',
+        tierLabel: 'Real Recording',
+      });
+      onVoiceTier?.('Real Recording');
+      onVoiceLabel?.('Human Track Ready (Drop MP3 / S3)');
+      onBlocked?.(false);
+      onStart?.();
+      this.startWavePulse(activeSession, fallbackDurationMs, callbacks);
+      return;
+    }
+
+    // 3. Default immediate path: Tier 3 Browser TTS (SYNCHRONOUS on fresh click gesture!)
+    this.runBrowserSpeech({
+      activeSession,
+      spokenHi,
+      spokenEn,
+      textHinglish,
+      fallbackDurationMs,
+      preferredVoiceURI,
+      voiceStyle,
+      sceneKind,
+      callbacks,
+      waitBeforeSpeakMs: hadActive ? 100 : 0,
+    });
+  }
+
+  async tryCloudThenFallback({
+    activeSession,
+    cloudCacheKey,
+    cloudTtsProxyUrl,
+    cloudTtsProvider,
+    sarvamApiKey,
+    sarvamSpeaker,
+    spokenHi,
+    spokenEn,
+    textHinglish,
+    fallbackDurationMs,
+    preferredVoiceURI,
+    voiceStyle,
+    speechRate,
+    sceneKind,
+    callbacks,
+  }) {
+    if (cloudTtsProxyUrl && cloudTtsProxyUrl.trim()) {
       try {
+        const cached = await getVoiceClip(cloudCacheKey);
+        if (cached?.blob && this.sessionId === activeSession) {
+          const u = URL.createObjectURL(cached.blob);
+          cloudBlobUrlCache.set(cloudCacheKey, u);
+          const ok = await this.playAudioElement(
+            u,
+            activeSession,
+            callbacks,
+            `Cloud Neural (${cloudTtsProvider}) · Cached`,
+            'Cloud Neural'
+          );
+          if (ok) return;
+        }
         const res = await fetch(cloudTtsProxyUrl.trim(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -902,11 +1351,10 @@ class AndaazAudioController {
           }
         }
       } catch {
-        // Fall through smoothly to Tier 3 offline browser fallback
+        // Fall through cleanly to Tier 3
       }
     }
 
-    // TIER 2B: Optional legacy Sarvam direct key (if user manually pasted one)
     if (sarvamApiKey && sarvamApiKey.trim()) {
       try {
         const res = await fetch('https://api.sarvam.ai/text-to-speech', {
@@ -941,222 +1389,24 @@ class AndaazAudioController {
           }
         }
       } catch {
-        // Fall through cleanly to Tier 3
+        // Fall through cleanly
       }
     }
 
-    if (strictHumanOnly) {
-      this.usingAudioEl = false;
-      this.usingSpeech = false;
-      onVoiceTier?.('Real Recording');
-      onVoiceLabel?.('Human Track Ready (Drop MP3 / S3)');
-      onBlocked?.(false);
-      onStart?.();
-      this.startWavePulse(activeSession, fallbackDurationMs, callbacks);
-      return;
+    if (this.sessionId === activeSession) {
+      this.runBrowserSpeech({
+        activeSession,
+        spokenHi,
+        spokenEn,
+        textHinglish,
+        fallbackDurationMs,
+        preferredVoiceURI,
+        voiceStyle,
+        sceneKind,
+        callbacks,
+        waitBeforeSpeakMs: 60,
+      });
     }
-
-    // TIER 3: Upgraded Offline Browser `speechSynthesis` (last-resort fallback using spoken normalizer!)
-    const wasBusy =
-      typeof window !== 'undefined' &&
-      'speechSynthesis' in window &&
-      (window.speechSynthesis.speaking || window.speechSynthesis.pending);
-    if (wasBusy) {
-      await delay(45);
-      if (this.sessionId !== activeSession) return;
-    }
-
-    const voices = await this.ensureVoicesLoaded();
-    if (this.sessionId !== activeSession) return;
-
-    const chosen = pickBestIndianWomanVoice(voices, preferredVoiceURI);
-    const localBackup =
-      voices.find((v) => v.localService && v.lang.toLowerCase().startsWith('hi')) ||
-      voices.find((v) => v.localService && v.lang.toLowerCase().startsWith('en-in')) ||
-      voices.find((v) => v.voiceURI !== chosen?.voiceURI && v.lang.toLowerCase().startsWith('en')) ||
-      null;
-
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window && chosen) {
-      const isHindi = chosen.lang.toLowerCase().startsWith('hi');
-      const normalized = isHindi ? spokenHi : spokenEn;
-      const clauses = normalized.clauses.length ? normalized.clauses : splitIntoNaturalClauses(normalized.text);
-      const totalChars = Math.max(1, normalized.text.length);
-      const targetRate = normalized.rate;
-      const targetPitch = normalized.pitch;
-
-      this.usingAudioEl = false;
-      this.usingSpeech = true;
-      this.speechPauseGap = false;
-      this.inSpeechSilence = false;
-      onVoiceTier?.('Browser Fallback');
-      onVoiceLabel?.(`${chosen.name} (${chosen.lang})`);
-      onBlocked?.(false);
-      onStart?.();
-      this.startWavePulse(activeSession, fallbackDurationMs, callbacks);
-
-      if (this.muted) {
-        this.usingSpeech = false;
-        return;
-      }
-
-      this.lastKeepAliveMs = performance.now();
-
-      let completedChars = 0;
-      for (let i = 0; i < clauses.length; i++) {
-        if (this.sessionId !== activeSession || this.muted) break;
-        const { text: clause, pauseMs } = clauses[i];
-        this.clauseProgressFloor = Math.min(0.96, completedChars / totalChars);
-        onProgress?.(this.clauseProgressFloor);
-
-        // Seed syllable cadence right on the shared rAF clock (zero setInterval timers)
-        const words = clause.split(/\s+/).filter(Boolean);
-        this.clauseWords = words;
-        this.clauseWordIdx = 1;
-        this.sawBoundary = false;
-
-        const primeWord = (word, approxMs = 310) => {
-          this.speechPauseGap = false;
-          this.activeWordSeq = wordToVisemeSequence(word);
-          this.activeWordStart = performance.now();
-          this.activeWordDurMs = approxMs;
-          this.currentEmphasize = MEASUREMENT_TOKEN_RE.test(word);
-        };
-
-        const speakWithVoice = (voiceObj, utterText) =>
-          new Promise((resolve) => {
-            if (this.sessionId !== activeSession) {
-              resolve({ ok: true, error: null });
-              return;
-            }
-            const useHi = voiceObj.lang.toLowerCase().startsWith('hi');
-            const utter = new SpeechSynthesisUtterance(utterText);
-            utter.voice = voiceObj;
-            utter.lang = useHi ? 'hi-IN' : voiceObj.lang || 'en-IN';
-            utter.rate = Math.max(0.76, Math.min(1.45, targetRate * (this.playbackSpeed || 1)));
-            utter.pitch = targetPitch;
-            utter.volume = 1.0;
-
-            if (words[0]) primeWord(words[0], 300);
-
-            utter.onboundary = (ev) => {
-              if (this.sessionId !== activeSession) return;
-              this.sawBoundary = true;
-              const word = extractWordAt(utterText, ev.charIndex || 0);
-              const approxMs = Math.max(190, Math.min(540, word.length * 68));
-              primeWord(word, approxMs);
-            };
-
-            utter.onpause = () => {
-              this.inSpeechSilence = true;
-              this.currentViseme = 'rest';
-              this.currentAmplitude = 0;
-            };
-            utter.onresume = () => {
-              this.inSpeechSilence = false;
-            };
-
-            let settled = false;
-            const finish = (ok, errName = null) => {
-              if (settled) return;
-              settled = true;
-              window.clearTimeout(guard);
-              this.speechPauseGap = true;
-              this.currentEmphasize = false;
-              resolve({ ok, error: errName });
-            };
-
-            utter.onend = () => finish(true, null);
-            utter.onerror = (ev) => {
-              const code = ev?.error || 'unknown';
-              if (code === 'not-allowed' || code === 'audio-busy') {
-                finish(false, code);
-              } else if (code === 'network' || code === 'synthesis-failed' || code === 'voice-unavailable') {
-                finish(false, code);
-              } else {
-                finish(true, null);
-              }
-            };
-            const guard = window.setTimeout(
-              () => finish(true, null),
-              Math.max(4500, utterText.length * 145 + 3200)
-            );
-
-            try {
-              if (window.speechSynthesis.paused) window.speechSynthesis.resume();
-              window.speechSynthesis.speak(utter);
-            } catch {
-              finish(false, 'exception');
-            }
-          });
-
-        let result = await speakWithVoice(chosen, clause);
-
-        // Seamless retry on local backup voice (e.g. if remote Swara/Google हिन्दी hits network glitch)
-        if (
-          !result.ok &&
-          result.error !== 'not-allowed' &&
-          localBackup &&
-          this.sessionId === activeSession
-        ) {
-          const backupText = localBackup.lang.toLowerCase().startsWith('hi')
-            ? clause
-            : sanitizeForTts(textHinglish || clause);
-          onVoiceLabel?.(`${localBackup.name} (${localBackup.lang})`);
-          result = await speakWithVoice(localBackup, i === 0 ? backupText : clause);
-          if (!localBackup.lang.toLowerCase().startsWith('hi') && i === 0 && result.ok) {
-            // Backup already spoke the whole Hinglish line
-            completedChars = totalChars;
-            break;
-          }
-        }
-
-        if (!result.ok && result.error === 'not-allowed') {
-          this.clearTimers();
-          this.usingSpeech = false;
-          this.resetLipSync();
-          onAmplitude?.(0);
-          onViseme?.('rest');
-          onEmphasis?.(false);
-          onBlocked?.(true);
-          return;
-        }
-
-        completedChars += clause.length;
-
-        // Natural 150–230ms breathing pause with closed rest smile between clauses
-        if (i < clauses.length - 1 && this.sessionId === activeSession && !this.muted) {
-          this.speechPauseGap = true;
-          this.currentViseme = 'rest';
-          onViseme?.('rest');
-          onAmplitude?.(0);
-          onEmphasis?.(false);
-          await delay(pauseMs);
-        }
-      }
-
-      if (this.sessionId !== activeSession) return;
-      if (this.muted) {
-        this.usingSpeech = false;
-        this.resetLipSync();
-        return;
-      }
-      this.clearTimers();
-      this.resetLipSync();
-      onProgress?.(1);
-      onAmplitude?.(0);
-      onViseme?.('rest');
-      onEmphasis?.(false);
-      onEnd?.();
-      return;
-    }
-
-    onVoiceLabel?.('Attach Human MP3 or Open in Edge/Chrome');
-    onBlocked?.(true);
-    this.usingAudioEl = false;
-    this.usingSpeech = false;
-    this.resetLipSync();
-    onStart?.();
-    this.startWavePulse(activeSession, fallbackDurationMs, callbacks);
   }
 
   pause() {
@@ -1171,44 +1421,36 @@ class AndaazAudioController {
     this.currentAmplitude = 0;
     this.currentEmphasize = false;
     if (this.usingAudioEl && this.audioEl) {
-      if (this.gainNode && this.audioCtx) {
-        try {
-          const now = this.audioCtx.currentTime;
-          this.gainNode.gain.cancelScheduledValues(now);
-          this.gainNode.gain.setValueAtTime(this.gainNode.gain.value || 1, now);
-          this.gainNode.gain.linearRampToValueAtTime(0.0001, now + 0.055);
-        } catch {
-          // Ignore fade error
-        }
-      }
       this.audioEl.pause();
     }
     if (this.usingSpeech && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.pause();
+      try {
+        window.speechSynthesis.pause();
+      } catch {
+        // Ignore
+      }
     }
+    this.updateDiagnostics({ status: 'Paused' });
   }
 
   resume(callbacks) {
     const activeSession = this.sessionId;
     this.inSpeechSilence = false;
     if (this.usingAudioEl && this.audioEl) {
-      if (this.gainNode && this.audioCtx) {
-        try {
-          const now = this.audioCtx.currentTime;
-          this.gainNode.gain.cancelScheduledValues(now);
-          this.gainNode.gain.setValueAtTime(0.0001, now);
-          this.gainNode.gain.linearRampToValueAtTime(1.0, now + 0.04);
-        } catch {
-          // Ignore fade error
-        }
-      }
-      void this.audioEl.play();
+      void this.audioEl.play().catch(() => {});
+      this.updateDiagnostics({ status: 'Speaking' });
       this.startWavePulse(activeSession, this.timelineDuration, callbacks, true);
       return true;
     }
     if (this.usingSpeech && typeof window !== 'undefined' && 'speechSynthesis' in window) {
       if (window.speechSynthesis.paused) {
-        window.speechSynthesis.resume();
+        try {
+          window.speechSynthesis.resume();
+        } catch {
+          // Ignore
+        }
+        this.startSpeechKeepAlive();
+        this.updateDiagnostics({ status: 'Speaking' });
         this.startWavePulse(activeSession, this.timelineDuration, callbacks, true);
         return true;
       }

@@ -190,8 +190,25 @@ export interface CheckPanResult {
 }
 
 export type VoiceTier = 'Real Recording' | 'Cloud Neural' | 'Browser Fallback';
+export type VoiceEngine = 'Real MP3' | 'Cloud Neural' | 'Browser TTS';
+export type VoiceStatus = 'Ready' | 'Speaking' | 'Paused' | 'Blocked' | 'Error';
+export type HostGesture = 'idle' | 'talk' | 'point-left' | 'point-right' | 'cook';
 export type VoiceStyle = 'warm_creator' | 'crisp_quick';
 export type CloudTtsProvider = 'polly_kajal' | 'sarvam' | 'elevenlabs';
+
+export interface CueSegment {
+  id: string;
+  sceneIndex: number;
+  kind: 'intro' | 'ingredient' | 'substitute' | 'step' | 'serve';
+  subtitleHi: string;
+  subtitleEn: string;
+  spokenText: string;
+  audioKey: string;
+  activeIngredientId: string | null;
+  activeSubstituteId?: string | null;
+  gesture: HostGesture;
+  estDurationMs: number;
+}
 
 export interface AwsConfigState {
   recipeApiUrl: string;
