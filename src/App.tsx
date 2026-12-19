@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { MotionConfig } from 'framer-motion';
 import { getAllCuratedRecipes, fetchOrGenerateRecipe } from './services/recipeApi';
 import { getDefaultAwsConfig } from './services/awsConfig';
 import { useMasterClock } from './hooks/useMasterClock';
@@ -11,6 +12,7 @@ import {
 import { MERA_BARTAN_VESSELS, VesselId } from './utils/measurements';
 import { CookingPlayer } from './components/player/CookingPlayer';
 import { AudioAssetsModal } from './components/ui/AudioAssetsModal';
+import { EditorialGrain } from './components/motion/MotionPrimitives';
 
 export function App() {
   const [recipes, setRecipes] = useState<DishRecipe[]>(() => getAllCuratedRecipes() as DishRecipe[]);
@@ -210,7 +212,8 @@ export function App() {
     lastSceneMeta?.devanagari || (activeRecipe ? activeRecipe.introVoice.devanagari : '');
 
   return (
-    <>
+    <MotionConfig reducedMotion="user">
+      <EditorialGrain />
       {activeRecipe && (
         <CookingPlayer
           mode={playerMode}
@@ -275,7 +278,7 @@ export function App() {
           onToggleSyncMonitor={() => setShowSyncMonitor((v) => !v)}
         />
       )}
-    </>
+    </MotionConfig>
   );
 }
 

@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
+import { motion } from 'framer-motion';
 import { Camera, CheckCircle2, Clock, Sparkles, Upload, X } from 'lucide-react';
+import { EASE_EDITORIAL, SPRING_FLUID } from '../../styles/motionTokens';
 import { checkMyPan } from '../../services/checkPanApi';
 import { getVaultPhotoSync } from '../../services/mediaResolver';
 import { AwsConfigState, CheckPanResult, CookingStep } from '../../types/cooking';
@@ -76,8 +78,20 @@ export const CheckMyPanOverlay: React.FC<CheckMyPanOverlayProps> = ({
   };
 
   return (
-    <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#1F1712]/72 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-[680px] rounded-3xl border border-[#DFCBB3] bg-[#FFFDF8] p-4 text-[#2B211B] shadow-2xl">
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+      className="absolute inset-0 z-40 flex items-center justify-center bg-[#1F1712]/72 p-4 backdrop-blur-sm"
+    >
+      <motion.div
+        initial={{ opacity: 0, y: 18, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 12, scale: 0.97 }}
+        transition={SPRING_FLUID}
+        className="w-full max-w-[680px] rounded-3xl border border-[#DFCBB3] bg-[#FFFDF8] p-4 text-[#2B211B] shadow-2xl"
+      >
         <div className="flex items-start justify-between gap-2 border-b border-[#EFE3D2] pb-2.5">
           <div className="flex items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#F5E4D3] text-[#B8533B]">
@@ -207,7 +221,7 @@ export const CheckMyPanOverlay: React.FC<CheckMyPanOverlayProps> = ({
             </label>
           </div>
         )}
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };

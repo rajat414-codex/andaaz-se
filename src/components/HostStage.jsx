@@ -259,11 +259,11 @@ export function HostStage({
           st.phaseSec += dtSec * Math.max(0.75, Math.min(1.4, playbackSpeed || 1));
         }
 
-        // Smooth head/gaze target leans
+        // Smooth head/gaze target leans + subtle optical depth parallax toward focus lane
         const targetLeanX =
-          st.gesture === 'point-left' ? -6 : st.gesture === 'point-right' ? 6 : 0;
+          st.gesture === 'point-left' ? -10 : st.gesture === 'point-right' ? 10 : 0;
         const targetLeanRot =
-          st.gesture === 'point-left' ? -1.6 : st.gesture === 'point-right' ? 1.6 : 0;
+          st.gesture === 'point-left' ? -1.8 : st.gesture === 'point-right' ? 1.8 : 0;
         st.leanX += (targetLeanX - st.leanX) * Math.min(1, dtSec * 4.5);
         st.leanRot += (targetLeanRot - st.leanRot) * Math.min(1, dtSec * 4.5);
 

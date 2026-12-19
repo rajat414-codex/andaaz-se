@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
   Cloud,
@@ -11,6 +12,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import { EASE_EDITORIAL, SPRING_FLUID, SPRING_SNAP } from '../../styles/motionTokens';
 import {
   AwsConfigState,
   CloudTtsProvider,
@@ -99,8 +101,6 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
       if (timerRef.current) window.clearInterval(timerRef.current);
     };
   }, [isOpen, recipe.id]);
-
-  if (!isOpen) return null;
 
   const scenes: {
     index: number;
@@ -255,8 +255,25 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
     `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1D120D]/62 p-3 backdrop-blur-sm sm:p-5">
-      <div className="flex max-h-[90vh] w-full max-w-[740px] flex-col overflow-hidden rounded-3xl border border-[#DFCBB3] bg-[#FAF6F0] text-[#201612] shadow-2xl">
+    <AnimatePresence>
+      {isOpen && (
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+        className="fixed inset-0 z-50 flex items-center justify-center bg-[#1D120D]/62 p-3 backdrop-blur-sm sm:p-5"
+      >
+        <motion.div
+          initial={{ opacity: 0, y: 20, scale: 0.97 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 14, scale: 0.97 }}
+          transition={SPRING_FLUID}
+          className="flex max-h-[90vh] w-full max-w-[740px] flex-col overflow-hidden rounded-3xl border border-[#DFCBB3] bg-[#FAF6F0] text-[#201612] shadow-2xl"
+        >
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-[#E6DDD2] bg-[#FDFBF8] px-5 py-4">
           <div>
@@ -286,7 +303,7 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
 
         {/* Tabs + Voice Style Toggle */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6DDD2] bg-[#F4ECE2]/70 px-5 py-2.5">
-          <div className="inline-flex rounded-xl border border-[#E6DDD2] bg-[#FDFBF8] p-0.5">
+          <div className="relative inline-flex rounded-xl border border-[#E6DDD2] bg-[#FDFBF8] p-0.5">
             {[
               { id: 'studio', label: 'Voice Studio' },
               { id: 'cloud', label: 'Cloud, Host & AWS' },
@@ -295,16 +312,23 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id as 'studio' | 'cloud')}
-                className={`rounded-lg px-3.5 py-1.5 text-[12px] font-semibold transition ${
-                  tab === t.id ? 'bg-[#264222] text-white' : 'text-[#5F534C] hover:text-[#201612]'
+                className={`relative z-10 rounded-lg px-3.5 py-1.5 text-[12px] font-semibold transition-colors ${
+                  tab === t.id ? 'text-white' : 'text-[#5F534C] hover:text-[#201612]'
                 }`}
               >
+                {tab === t.id && (
+                  <motion.span
+                    layoutId="voice-modal-tab-pill"
+                    transition={SPRING_SNAP}
+                    className="absolute inset-0 -z-10 rounded-lg bg-[#264222]"
+                  />
+                )}
                 {t.label}
               </button>
             ))}
           </div>
 
-          <div className="inline-flex items-center gap-1 rounded-xl border border-[#E6DDD2] bg-[#FDFBF8] p-0.5 text-[11px] font-semibold">
+          <div className="relative inline-flex items-center gap-1 rounded-xl border border-[#E6DDD2] bg-[#FDFBF8] p-0.5 text-[11px] font-semibold">
             {([
               { id: 'warm_creator', label: 'Warm & Calm' },
               { id: 'crisp_quick', label: 'Crisp & Quick' },
@@ -313,12 +337,19 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
                 key={s.id}
                 type="button"
                 onClick={() => onChangeAwsConfig({ ...awsConfig, voiceStyle: s.id })}
-                className={`rounded-lg px-2.5 py-1 transition ${
+                className={`relative z-10 rounded-lg px-2.5 py-1 transition-colors ${
                   voiceStyle === s.id
-                    ? 'bg-[#C65D3B] text-white'
+                    ? 'text-white'
                     : 'text-[#5F534C] hover:text-[#201612]'
                 }`}
               >
+                {voiceStyle === s.id && (
+                  <motion.span
+                    layoutId="voice-style-pill"
+                    transition={SPRING_SNAP}
+                    className="absolute inset-0 -z-10 rounded-lg bg-[#C65D3B]"
+                  />
+                )}
                 {s.label}
               </button>
             ))}
@@ -649,7 +680,9 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
             Done
           </button>
         </div>
-      </div>
-    </div>
+        </motion.div>
+      </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

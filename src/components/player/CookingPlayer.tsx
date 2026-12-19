@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useMotionValue, useSpring } from 'framer-motion';
 import {
   Camera,
-  Check,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -31,6 +30,21 @@ import {
   X,
   Youtube,
 } from 'lucide-react';
+import {
+  DRAWER_SPRING,
+  EASE_EDITORIAL,
+  SCENE_TRANSITION_VARIANTS,
+  SPRING_CURSOR,
+  SPRING_FLUID,
+  SPRING_SNAP,
+} from '../../styles/motionTokens';
+import {
+  AmbientDepthBlobs,
+  EditorialGrain,
+  MaskedReveal,
+  RollingNumber,
+  StrokeCheckmark,
+} from '../motion/MotionPrimitives';
 import {
   AwsConfigState,
   CookingStep,
@@ -198,10 +212,55 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
   const [stepTimerRunning, setStepTimerRunning] = useState(false);
 
   const [hoveredChapter, setHoveredChapter] = useState<Chapter | null>(null);
-  const [hoverX, setHoverX] = useState(0);
+  const scrubberTrackRef = useRef<HTMLDivElement | null>(null);
+  const scrubberRawX = useMotionValue(0);
+  const scrubberCardX = useMotionValue(82);
+  const smoothScrubberX = useSpring(scrubberRawX, SPRING_CURSOR);
+  const smoothScrubberCardX = useSpring(scrubberCardX, SPRING_CURSOR);
+
+  // 7-bar GPU-only audio-reactive waveform (zero React re-render thrash)
+  const eqBarsRef = useRef<(HTMLSpanElement | null)[]>([]);
+  const isAudioActiveRef = useRef(false);
+  isAudioActiveRef.current = isAudioPlaying && !isMuted;
+
+  useEffect(() => {
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const multipliers = [0.46, 0.78, 1.0, 0.92, 1.08, 0.72, 0.44];
+    const currentScales = multipliers.map(() => 0.16);
+    let rafId = 0;
+
+    const tick = (ts: number) => {
+      const active = isAudioActiveRef.current && !prefersReduced;
+      const amp = active ? Math.max(0.08, Math.min(1, amplitudeRef.current)) : 0;
+      const t = ts * 0.0085;
+
+      for (let i = 0; i < multipliers.length; i++) {
+        const el = eqBarsRef.current[i];
+        const wave = active ? 0.8 + 0.28 * Math.sin(t + i * 0.92) : 0;
+        const target = active
+          ? Math.max(0.2, Math.min(1, amp * multipliers[i] * wave * 1.18))
+          : 0.16;
+        currentScales[i] += (target - currentScales[i]) * (active ? 0.28 : 0.14);
+        if (el) {
+          el.style.transform = `scaleY(${currentScales[i].toFixed(3)})`;
+        }
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [amplitudeRef]);
 
   const scaleFactor = servings / Math.max(1, recipe.baseServings || 2);
   const studioTheme = useMemo(() => getDishStudioTheme(recipe), [recipe]);
+  const ambientTone: 'terracotta' | 'sage' | 'umber' = useMemo(() => {
+    if (studioTheme.label === 'Cardamom-Sage') return 'sage';
+    if (studioTheme.label === 'Roasted Coffee-Umber') return 'umber';
+    return 'terracotta';
+  }, [studioTheme.label]);
   const paceMult = PACE_MULTIPLIER[pace];
 
   const chapters: Chapter[] = useMemo(() => {
@@ -686,7 +745,17 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
 
   const activeActionCue = stepActionSeq[actionCycleIdx] || stepActionSeq[0];
   const timerRingPct = stepTimerTotal > 0 ? stepTimerLeft / stepTimerTotal : 0;
-  const ringCircumference = 2 * Math.PI * 11;
+
+  const hoveredChapterThumb = useMemo(() => {
+    if (!hoveredChapter) return '';
+    const key = hoveredChapter.step?.imageKey || recipe.heroImageKey;
+    const query = hoveredChapter.step?.imageSearchQuery || recipe.imageSearchQuery || recipe.name;
+    return (
+      getVaultPhotoSync(key, awsConfig.cloudFrontMediaUrl)?.url ||
+      getCategoryFallbackPhoto(`${key} ${query}`).url ||
+      '/photos/indian-cuisine.jpg'
+    );
+  }, [awsConfig.cloudFrontMediaUrl, hoveredChapter, recipe.heroImageKey, recipe.imageSearchQuery, recipe.name]);
 
   const sourceBadge =
     recipe.sourceType === 'smart_local'
@@ -736,49 +805,60 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                   onChangeServings={onChangeServings}
                 />
 
-                {/* Pace Selector: Relaxed / Normal / Quick */}
+                {/* Pace Selector: Relaxed / Normal / Quick with spring layoutId pill */}
                 <div className="hidden items-center rounded-xl border border-[#E6DDD2] bg-[#FDFBF8] p-0.5 xl:inline-flex">
                   {(['relaxed', 'normal', 'quick'] as PaceMode[]).map((p) => (
                     <button
                       key={p}
                       type="button"
                       onClick={() => setPace(p)}
-                      className={`rounded-lg px-2 py-1 text-[10.5px] font-semibold capitalize transition ${
+                      className={`relative rounded-lg px-2 py-1 text-[10.5px] font-semibold capitalize transition-colors ${
                         pace === p
-                          ? 'bg-[#264222] text-white'
+                          ? 'text-white'
                           : 'text-[#5F534C] hover:text-[#201612]'
                       }`}
                     >
-                      {p}
+                      {pace === p && (
+                        <motion.span
+                          layoutId="pace-active-pill"
+                          transition={SPRING_SNAP}
+                          className="absolute inset-0 rounded-lg bg-[#264222]"
+                        />
+                      )}
+                      <span className="relative z-10">{p}</span>
                     </button>
                   ))}
                 </div>
 
-                <button
+                <motion.button
+                  whileTap={{ scale: 0.96 }}
+                  transition={SPRING_SNAP}
                   type="button"
                   onClick={() => {
                     setIsPlaying(false);
                     onPauseAudio();
                     setIsCheckPanOpen(true);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#C65D3B] px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[#AE4B2C] sm:px-3"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#C65D3B] px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#AE4B2C] sm:px-3"
                 >
-                  <Camera className="h-3.5 w-3.5" />
+                  <Camera className="h-3.5 w-3.5" strokeWidth={1.65} />
                   <span className="hidden sm:inline">Check My Pan</span>
-                </button>
+                </motion.button>
 
-                <button
+                <motion.button
+                  whileTap={{ scale: 0.96 }}
+                  transition={SPRING_SNAP}
                   type="button"
                   onClick={() => setIsDrawerOpen((o) => !o)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition sm:px-3 ${
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition-colors sm:px-3 ${
                     isDrawerOpen
                       ? 'border-[#264222] bg-[#264222] text-white'
                       : 'border-[#E6DDD2] bg-[#FDFBF8] text-[#201612] hover:border-[#C65D3B]'
                   }`}
                 >
-                  <List className="h-3.5 w-3.5" />
+                  <List className="h-3.5 w-3.5" strokeWidth={1.65} />
                   <span className="hidden sm:inline">Full List</span>
-                </button>
+                </motion.button>
               </>
             ) : (
               <span className="hidden text-[12px] font-medium text-[#6B5A4E] sm:inline">
@@ -814,7 +894,8 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
       <main className="flex flex-1 flex-col items-center justify-center px-3 py-3 sm:px-6 sm:py-4">
         <motion.div
           layout
-          transition={{ type: 'spring', stiffness: 180, damping: 26 }}
+          layoutId="andaaz-stage-frame"
+          transition={SPRING_FLUID}
           ref={playerWrapperRef}
           className={`relative w-full overflow-hidden rounded-2xl border border-[#2A1B15]/80 bg-[#2A1B15] shadow-[0_24px_60px_-20px_rgba(42,27,21,0.56)] ${
             mode === 'active'
@@ -831,26 +912,41 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                   alt={idleDish.name}
                   className="animate-ken-burns h-full w-full object-cover opacity-86"
                 />
-                <div className="pointer-events-none bg-film-grain absolute inset-0" />
+                <div className="pointer-events-none absolute inset-0 opacity-70">
+                  <AmbientDepthBlobs tone={ambientTone} />
+                </div>
+                <EditorialGrain local />
                 <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(24,14,9,0.28)_0%,rgba(20,11,7,0.84)_100%)]" />
                 <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#160D09]/95 to-transparent" />
 
                 <div className="absolute inset-0 flex flex-col items-center justify-center px-6 pb-8 text-center">
-                  <p className="text-[10.5px] font-bold tracking-[0.2em] text-[#E3A02E] uppercase">
+                  <motion.p
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.42, ease: EASE_EDITORIAL }}
+                    className="text-[10.5px] font-bold tracking-[0.2em] text-[#E3A02E] uppercase"
+                  >
                     No More Guesswork · Exact Metric + Household Units
-                  </p>
-                  <h1 className="font-editorial mt-2 text-[28px] leading-tight font-semibold text-[#FAF6F0] drop-shadow-[0_4px_16px_rgba(0,0,0,0.65)] sm:text-[44px]">
+                  </motion.p>
+                  <MaskedReveal
+                    as="h1"
+                    delay={0.05}
+                    className="font-editorial mt-2 text-[28px] leading-tight font-semibold text-[#FAF6F0] drop-shadow-[0_4px_16px_rgba(0,0,0,0.65)] sm:text-[44px]"
+                  >
                     Aaj kya banane ka mann hai?
-                  </h1>
+                  </MaskedReveal>
 
-                  <button
+                  <motion.button
                     type="button"
+                    whileHover={{ scale: 1.06 }}
+                    whileTap={{ scale: 0.96 }}
+                    transition={SPRING_SNAP}
                     onClick={() => onOpenDish(idleDish)}
                     aria-label={`Play ${idleDish.name} tutorial`}
-                    className="group mt-5 flex h-16 w-16 items-center justify-center rounded-full bg-[#C65D3B] text-white shadow-[0_14px_34px_rgba(0,0,0,0.52)] ring-4 ring-[#FAF6F0]/24 transition hover:scale-105 hover:bg-[#AE4B2C]"
+                    className="group mt-5 flex h-16 w-16 items-center justify-center rounded-full bg-[#C65D3B] text-white shadow-[0_14px_34px_rgba(0,0,0,0.52)] ring-4 ring-[#FAF6F0]/24 transition-colors hover:bg-[#AE4B2C]"
                   >
-                    <Play className="h-7 w-7 translate-x-[2px] fill-current transition group-hover:scale-105" />
-                  </button>
+                    <Play className="h-7 w-7 translate-x-[2px] fill-current transition-transform group-hover:scale-105" strokeWidth={1.65} />
+                  </motion.button>
 
                   <p className="mt-3 text-[12px] font-medium text-[#F5DFC6]">
                     Preview: <strong className="text-[#FFF8EE]">{idleDish.name}</strong> ·{' '}
@@ -909,18 +1005,20 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
             ) : (
               /* ===================== ACTIVE INTERACTIVE 16:9 STAGE ===================== */
               <>
-                {/* Dynamic Dish-Matched Studio Lighting & Real Photo Layer */}
-                <AnimatePresence mode="wait">
+                {/* Dynamic Dish-Matched Studio Lighting & Real Photo Layer (Optical Parallax Shift) */}
+                <AnimatePresence mode="wait" custom={direction}>
                   {activeChapter.kind === 'ingredients' ? (
                     <motion.div
                       key={`studio-${recipe.id}`}
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+                      custom={direction}
+                      variants={SCENE_TRANSITION_VARIANTS}
+                      initial="enter"
+                      animate="center"
+                      exit="exit"
                       className="absolute inset-0"
-                      style={{ background: studioTheme.bg }}
+                      style={{ background: studioTheme.bg, willChange: 'transform, opacity' }}
                     >
+                      <AmbientDepthBlobs tone={ambientTone} />
                       <div
                         className="absolute inset-0"
                         style={{
@@ -930,29 +1028,37 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                       />
                     </motion.div>
                   ) : (
-                    <motion.img
+                    <motion.div
                       key={`photo-${activeChapter.id}-${stagePhotoUrl}`}
-                      src={stagePhotoUrl}
-                      alt={activeChapter.title}
-                      initial={{ opacity: 0.22, x: direction * 26 }}
-                      animate={{ opacity: activeChapter.kind === 'step' ? 0.56 : 0.92, x: 0 }}
-                      exit={{ opacity: 0.14, x: -direction * 22 }}
-                      transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-                      className={`absolute inset-0 h-full w-full object-cover ${
-                        isPlaying ? 'animate-ken-burns' : 'animate-ken-burns-paused'
-                      }`}
-                    />
+                      custom={direction}
+                      variants={SCENE_TRANSITION_VARIANTS}
+                      initial="enter"
+                      animate="center"
+                      exit="exit"
+                      className="absolute inset-0"
+                      style={{ willChange: 'transform, opacity' }}
+                    >
+                      <img
+                        src={stagePhotoUrl}
+                        alt={activeChapter.title}
+                        className={`h-full w-full object-cover transition-opacity duration-500 ${
+                          activeChapter.kind === 'step' ? 'opacity-56' : 'opacity-92'
+                        } ${isPlaying ? 'animate-ken-burns' : 'animate-ken-burns-paused'}`}
+                      />
+                    </motion.div>
                   )}
                 </AnimatePresence>
 
-                {/* Studio Depth Blend + Film Grain + Subtle Edge Vignette */}
+                {/* Studio Depth Blend + Ambient Light Blobs + Editorial Grain + Soft Edge Scrims */}
                 {activeChapter.kind === 'step' && (
                   <div
                     className="pointer-events-none absolute inset-0 opacity-64"
                     style={{ background: studioTheme.bg }}
-                  />
+                  >
+                    <AmbientDepthBlobs tone={ambientTone} />
+                  </div>
                 )}
-                <div className="pointer-events-none bg-film-grain absolute inset-0" />
+                <EditorialGrain local />
                 <div className="pointer-events-none absolute inset-y-0 left-0 w-[34%] bg-gradient-to-r from-[#180E0A]/82 via-[#180E0A]/42 to-transparent" />
                 <div className="pointer-events-none absolute inset-y-0 right-0 w-[34%] bg-gradient-to-l from-[#180E0A]/82 via-[#180E0A]/42 to-transparent" />
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[36%] bg-gradient-to-t from-[#160D09]/96 via-[#160D09]/56 to-transparent" />
@@ -973,7 +1079,7 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                 {/* LIVE INTERACTIVE TOP HUD INSIDE PLAYER */}
                 <div className="absolute inset-x-3 top-2.5 z-20 flex flex-wrap items-center justify-between gap-2 sm:inset-x-5 sm:top-3">
                   <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1C120D]/76 px-2.5 py-1 text-[10.5px] font-semibold text-[#FAF6F0] ring-1 ring-white/15 backdrop-blur-sm tabular-nums sm:text-[11px]">
+                    <span className="hud-glass inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10.5px] font-semibold text-[#FAF6F0] ring-1 ring-white/12 tabular-nums sm:text-[11px]">
                       <span className="h-1.5 w-1.5 rounded-full bg-[#C65D3B]" />
                       {activeChapter.kind === 'intro' && 'Intro'}
                       {activeChapter.kind === 'ingredients' && 'Scene 1 · Ingredients & Swaps'}
@@ -984,7 +1090,7 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
 
                     {/* Heat Flame Indicator */}
                     {activeChapter.kind === 'step' && activeCoaching && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[#1C120D]/76 px-2.5 py-1 text-[10.5px] font-semibold text-[#F5DFC6] ring-1 ring-white/15 backdrop-blur-sm">
+                      <span className="hud-glass inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-semibold text-[#F5DFC6] ring-1 ring-white/12">
                         <span className="inline-flex items-end gap-[1px]">
                           {[0, 1, 2].map((idx) => {
                             const lit =
@@ -994,6 +1100,7 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                             return (
                               <Flame
                                 key={idx}
+                                strokeWidth={1.65}
                                 className={`h-3 w-3 ${
                                   lit
                                     ? 'animate-flame text-[#E3A02E]'
@@ -1007,25 +1114,30 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                       </span>
                     )}
 
-                    {/* Pan Progress Pill */}
+                    {/* Pan Progress Pill with stroke-draw checkmark & rolling digit */}
                     {(activeChapter.kind === 'ingredients' || activeChapter.kind === 'step') && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[#264222]/85 px-2.5 py-1 text-[10.5px] font-semibold text-[#E8F6E3] ring-1 ring-white/15 tabular-nums">
-                        <Check className="h-3 w-3" />
-                        <span>{addedCount}/{recipe.ingredients.length} added</span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#264222]/85 px-2.5 py-1 text-[10.5px] font-semibold text-[#E8F6E3] ring-1 ring-white/15 backdrop-blur-sm tabular-nums">
+                        <StrokeCheckmark key={addedCount > 0 ? 'has-added' : 'none'} className="h-3 w-3 text-[#9AD28E]" />
+                        <span className="inline-flex items-center gap-0.5">
+                          <RollingNumber value={addedCount} />
+                          <span>/{recipe.ingredients.length} added</span>
+                        </span>
                       </span>
                     )}
 
-                    {/* Circular SVG Step Timer Ring */}
+                    {/* Circular SVG Step Timer Ring with pathLength draw + rolling MM:SS */}
                     {activeChapter.kind === 'step' && (
-                      <button
+                      <motion.button
+                        whileTap={{ scale: 0.96 }}
+                        transition={SPRING_SNAP}
                         type="button"
                         onClick={() => setStepTimerRunning((r) => !r)}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-[#1C120D]/76 py-0.5 pr-2.5 pl-1 text-[11px] font-semibold text-[#FAF6F0] ring-1 ring-white/15 backdrop-blur-sm transition hover:bg-[#2A1B15]"
+                        className="hud-glass inline-flex items-center gap-1.5 rounded-full py-0.5 pr-2.5 pl-1 text-[11px] font-semibold text-[#FAF6F0] ring-1 ring-white/12 transition-colors hover:bg-[#2A1B15]/90"
                         title="Start/Pause step timer"
                       >
                         <svg className="h-6 w-6 -rotate-90" viewBox="0 0 28 28">
                           <circle cx="14" cy="14" r="11" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="2.5" />
-                          <circle
+                          <motion.circle
                             cx="14"
                             cy="14"
                             r="11"
@@ -1033,23 +1145,32 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                             stroke="#E3A02E"
                             strokeWidth="2.5"
                             strokeLinecap="round"
-                            strokeDasharray={ringCircumference}
-                            strokeDashoffset={ringCircumference * (1 - timerRingPct)}
+                            animate={{ pathLength: timerRingPct }}
+                            transition={{ duration: 0.35, ease: EASE_EDITORIAL }}
                           />
                         </svg>
-                        <span className="tabular-nums">{fmtClock(stepTimerLeft * 1000)}</span>
-                      </button>
+                        <RollingNumber value={fmtClock(stepTimerLeft * 1000)} />
+                      </motion.button>
                     )}
                   </div>
 
-                  {/* Mode Switcher */}
-                  <div className="inline-flex items-center rounded-full bg-[#1C120D]/78 p-0.5 ring-1 ring-white/15 backdrop-blur-sm">
+                  {/* Mode Switcher with spring layoutId pill */}
+                  <div className="hud-glass inline-flex items-center rounded-full p-0.5 ring-1 ring-white/12">
                     <button
                       type="button"
                       onClick={() => setPlayerMode('guided')}
-                      className="rounded-full bg-[#C65D3B] px-2.5 py-1 text-[10.5px] font-semibold text-white"
+                      className={`relative rounded-full px-2.5 py-1 text-[10.5px] font-semibold transition-colors ${
+                        playerMode === 'guided' ? 'text-white' : 'text-[#EADFD5] hover:text-white'
+                      }`}
                     >
-                      Guided
+                      {playerMode === 'guided' && (
+                        <motion.span
+                          layoutId="player-mode-pill"
+                          transition={SPRING_SNAP}
+                          className="absolute inset-0 rounded-full bg-[#C65D3B]"
+                        />
+                      )}
+                      <span className="relative z-10">Guided</span>
                     </button>
                     <button
                       type="button"
@@ -1058,9 +1179,9 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                         setIsPlaying(false);
                         setPlayerMode('youtube');
                       }}
-                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-semibold text-[#EADFD5] hover:text-white"
+                      className="relative inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-semibold text-[#EADFD5] transition-colors hover:text-white"
                     >
-                      <Youtube className="h-3 w-3 text-[#FF6B4A]" />
+                      <Youtube className="h-3 w-3 text-[#FF6B4A]" strokeWidth={1.65} />
                       <span className="hidden sm:inline">YouTube Ref</span>
                     </button>
                   </div>
@@ -1106,8 +1227,8 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                 {/* 45° UTENSIL & VESSEL ACTION CUE (Lower-Center Above Subtitles during Steps) */}
                 {activeChapter.kind === 'step' && activeActionCue && (
                   <div className="pointer-events-none absolute inset-x-0 bottom-[94px] z-20 hidden justify-center md:flex">
-                    <span className="inline-flex items-center gap-2 rounded-full border border-[#E3A02E]/40 bg-[#1B120D]/82 px-3 py-1 text-[10.5px] font-semibold text-[#F8E2B3] shadow-lg backdrop-blur-sm tabular-nums">
-                      <Utensils className="h-3 w-3 text-[#E3A02E]" />
+                    <span className="hud-glass inline-flex items-center gap-2 rounded-full border border-[#E3A02E]/35 px-3 py-1 text-[10.5px] font-semibold text-[#F8E2B3] tabular-nums">
+                      <Utensils className="h-3 w-3 text-[#E3A02E]" strokeWidth={1.65} />
                       <span>
                         {activeActionCue.action === 'stir'
                           ? activeActionCue.unitLabel
@@ -1129,33 +1250,42 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                     <motion.p
                       initial={{ opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.4, ease: EASE_EDITORIAL }}
                       className="text-[11px] font-bold tracking-[0.22em] text-[#E3A02E] uppercase"
                     >
                       ANDAAZ SE · EXACT + GHAR KA NAAP
                     </motion.p>
-                    <motion.h2
-                      initial={{ opacity: 0, y: 12 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.4, delay: 0.06 }}
+                    <MaskedReveal
+                      as="h2"
+                      delay={0.05}
                       className="font-editorial mt-2 text-[32px] leading-tight font-semibold text-[#FAF6F0] drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)] sm:text-[54px]"
                     >
                       {recipe.name}
-                    </motion.h2>
-                    <p className="font-hindi mt-1 text-[16px] text-[#F6E6D4] sm:text-[20px]">
+                    </MaskedReveal>
+                    <MaskedReveal
+                      as="p"
+                      delay={0.11}
+                      className="font-hindi mt-1 text-[16px] text-[#F6E6D4] sm:text-[20px]"
+                    >
                       {recipe.hindiName}
-                    </p>
-                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5 text-[12px] font-semibold text-[#FAF6F0]/92 tabular-nums">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1B120D]/66 px-3 py-1 backdrop-blur-xs">
-                        <Clock className="h-3.5 w-3.5 text-[#E3A02E]" />
+                    </MaskedReveal>
+                    <motion.div
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.42, delay: 0.16, ease: EASE_EDITORIAL }}
+                      className="mt-4 flex flex-wrap items-center justify-center gap-2.5 text-[12px] font-semibold text-[#FAF6F0]/92 tabular-nums"
+                    >
+                      <span className="hud-glass inline-flex items-center gap-1.5 rounded-full px-3 py-1">
+                        <Clock className="h-3.5 w-3.5 text-[#E3A02E]" strokeWidth={1.65} />
                         {getPrepMinutes(recipe)} mins
                       </span>
-                      <span className="rounded-full bg-[#1B120D]/66 px-3 py-1 backdrop-blur-xs">
+                      <span className="hud-glass rounded-full px-3 py-1">
                         {servings} servings · {selectedVessel.name}
                       </span>
-                      <span className="rounded-full bg-[#1B120D]/66 px-3 py-1 backdrop-blur-xs">
+                      <span className="hud-glass rounded-full px-3 py-1">
                         {recipe.ingredients.length} items · {recipe.steps.length} steps
                       </span>
-                    </div>
+                    </motion.div>
                   </div>
                 )}
 
@@ -1180,7 +1310,7 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                               key={ing.id}
                               initial={{ opacity: 0, x: -12 }}
                               animate={{ opacity: isCurrent ? 1 : 0.84, x: 0 }}
-                              transition={{ duration: 0.3, delay: idx * 0.07 }}
+                              transition={{ duration: 0.34, delay: idx * 0.06, ease: EASE_EDITORIAL }}
                             >
                               <button
                                 type="button"
@@ -1196,7 +1326,7 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                                 className="flex w-full items-center gap-2 py-0.5 text-left"
                               >
                                 <span
-                                  className={`h-6 w-[2.5px] shrink-0 rounded-full transition ${
+                                  className={`h-6 w-[2.5px] shrink-0 rounded-full transition-colors ${
                                     isCurrent ? 'bg-[#E3A02E]' : isAdded ? 'bg-[#78A66E]' : 'bg-transparent'
                                   }`}
                                 />
@@ -1222,11 +1352,13 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                                   >
                                     {applied ? applied.title : ing.name}
                                   </p>
-                                  <p className="truncate text-[10.5px] font-semibold text-[#F5C56B] tabular-nums">
-                                    {calc.metric} · {calc.household}
+                                  <p className="flex items-center gap-1 truncate text-[10.5px] font-semibold text-[#F5C56B] tabular-nums">
+                                    <RollingNumber value={calc.metric} />
+                                    <span className="opacity-70">·</span>
+                                    <RollingNumber value={calc.household} />
                                   </p>
                                 </div>
-                                {isAdded && <Check className="h-3.5 w-3.5 shrink-0 text-[#9AD28E]" />}
+                                {isAdded && <StrokeCheckmark className="h-3.5 w-3.5 text-[#9AD28E]" />}
                               </button>
                             </motion.li>
                           );
@@ -1238,13 +1370,13 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                       {focusedIngredient && focusedIngredient.alternatives[0] && (
                         <motion.div
                           key={focusedIngredient.id}
-                          initial={{ opacity: 0, x: 10 }}
+                          initial={{ opacity: 0, x: 14 }}
                           animate={{ opacity: 1, x: 0 }}
-                          transition={{ duration: 0.28 }}
+                          transition={{ duration: 0.34, ease: EASE_EDITORIAL }}
                           className="drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]"
                         >
                           <p className="inline-flex items-center justify-end gap-1.5 text-[10px] font-bold tracking-[0.16em] text-[#F1A384] uppercase">
-                            <Repeat2 className="h-3 w-3" />
+                            <Repeat2 className="h-3 w-3" strokeWidth={1.65} />
                             <span>Missing {focusedIngredient.name.split('(')[0].trim()}?</span>
                           </p>
                           {focusedIngredient.alternatives.slice(0, 1).map((alt) => {
@@ -1257,8 +1389,10 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                                     <p className="font-editorial text-[18px] leading-snug font-semibold text-[#FFF8EE]">
                                       → {alt.title}
                                     </p>
-                                    <p className="text-[11.5px] font-semibold text-[#E3A02E] tabular-nums">
-                                      {altCalc.metric} · {altCalc.household}
+                                    <p className="flex items-center justify-end gap-1 text-[11.5px] font-semibold text-[#E3A02E] tabular-nums">
+                                      <RollingNumber value={altCalc.metric} />
+                                      <span className="opacity-70">·</span>
+                                      <RollingNumber value={altCalc.household} />
                                     </p>
                                   </div>
                                   <RealPhotoPiP
@@ -1273,21 +1407,23 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                                 <p className="mt-2 text-[11.5px] leading-relaxed text-[#FAF6F0]/90">
                                   {alt.stepAdaptation}
                                 </p>
-                                <button
+                                <motion.button
+                                  whileTap={{ scale: 0.96 }}
+                                  transition={SPRING_SNAP}
                                   type="button"
                                   onClick={() => {
                                     setHostGestureTarget('point_right');
                                     onApplyAlternative(focusedIngredient.id, alt, true);
                                   }}
-                                  className={`mt-2.5 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[11px] font-semibold transition ${
+                                  className={`mt-2.5 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[11px] font-semibold transition-colors ${
                                     isApplied
                                       ? 'bg-[#264222] text-white ring-1 ring-[#78A66E]'
                                       : 'bg-[#C65D3B] text-white hover:bg-[#AE4B2C]'
                                   }`}
                                 >
-                                  <Check className="h-3 w-3" />
+                                  <StrokeCheckmark key={isApplied ? 'swap-on' : 'swap-off'} className="h-3 w-3 text-white" />
                                   <span>{isApplied ? 'Swap Active' : 'Use Swap'}</span>
-                                </button>
+                                </motion.button>
                               </div>
                             );
                           })}
@@ -1314,9 +1450,9 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                           return (
                             <motion.li
                               key={ing.id}
-                              initial={{ opacity: 0, x: -10 }}
+                              initial={{ opacity: 0, x: -12 }}
                               animate={{ opacity: 1, x: 0 }}
-                              transition={{ duration: 0.28, delay: idx * 0.07 }}
+                              transition={{ duration: 0.34, delay: idx * 0.06, ease: EASE_EDITORIAL }}
                             >
                               <button
                                 type="button"
@@ -1335,10 +1471,13 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                                   <p className={`truncate text-[12.5px] font-bold ${isAdded ? 'text-[#BFE2B7] line-through' : 'text-[#FFF8EE]'}`}>
                                     {applied ? applied.title : ing.name}
                                   </p>
-                                  <p className="text-[11px] font-semibold text-[#E3A02E] tabular-nums">
-                                    {calc.metric} · {calc.household}
+                                  <p className="flex items-center gap-1 text-[11px] font-semibold text-[#E3A02E] tabular-nums">
+                                    <RollingNumber value={calc.metric} />
+                                    <span className="opacity-70">·</span>
+                                    <RollingNumber value={calc.household} />
                                   </p>
                                 </div>
+                                {isAdded && <StrokeCheckmark className="h-3.5 w-3.5 text-[#9AD28E]" />}
                               </button>
                             </motion.li>
                           );
@@ -1346,19 +1485,29 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                       </ul>
 
                       {/* Interactive Heat / Texture Micro-Tip Toggle */}
-                      <button
+                      <motion.button
+                        whileTap={{ scale: 0.96 }}
+                        transition={SPRING_SNAP}
                         type="button"
                         onClick={() => setShowMicroTip((s) => !s)}
-                        className="mt-3 inline-flex w-fit items-center gap-1.5 rounded-full bg-[#1C120D]/76 px-3 py-1 text-[10.5px] font-semibold text-[#F5DFC6] ring-1 ring-white/15 backdrop-blur-sm hover:bg-[#2A1B15]"
+                        className="hud-glass mt-3 inline-flex w-fit items-center gap-1.5 rounded-full px-3 py-1 text-[10.5px] font-semibold text-[#F5DFC6] ring-1 ring-white/12 transition-colors hover:bg-[#2A1B15]/90"
                       >
-                        <Lightbulb className="h-3 w-3 text-[#E3A02E]" />
+                        <Lightbulb className="h-3 w-3 text-[#E3A02E]" strokeWidth={1.65} />
                         <span>{activeCoaching.microTipQuestion}</span>
-                      </button>
-                      {showMicroTip && (
-                        <p className="mt-1.5 max-w-[260px] rounded-xl bg-[#1C120D]/86 px-3 py-2 text-[11px] leading-snug text-[#FAF6F0] ring-1 ring-[#E3A02E]/35 backdrop-blur-sm">
-                          {activeCoaching.microTipAnswer}
-                        </p>
-                      )}
+                      </motion.button>
+                      <AnimatePresence>
+                        {showMicroTip && (
+                          <motion.p
+                            initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                            transition={{ duration: 0.24, ease: EASE_EDITORIAL }}
+                            className="hud-glass mt-1.5 max-w-[260px] rounded-xl px-3 py-2 text-[11px] leading-snug text-[#FAF6F0] ring-1 ring-[#E3A02E]/35"
+                          >
+                            {activeCoaching.microTipAnswer}
+                          </motion.p>
+                        )}
+                      </AnimatePresence>
                     </div>
 
                     {/* Right Lane: Real Reference Photo + Cook-Along Checkpoint Prompt */}
@@ -1380,39 +1529,45 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                         {activeCoaching.checkpointPrompt}
                       </p>
                       <div className="mt-2 flex flex-wrap justify-end gap-1.5">
-                        <button
+                        <motion.button
+                          whileTap={{ scale: 0.96 }}
+                          transition={SPRING_SNAP}
                           type="button"
                           onClick={() => {
                             onPlayChime('step_done');
                             jumpToChapter(chapterIndex + 1, true);
                           }}
-                          className="rounded-full bg-[#264222] px-3 py-1 text-[10.5px] font-semibold text-white ring-1 ring-[#78A66E]/50 hover:bg-[#1C3119]"
+                          className="rounded-full bg-[#264222] px-3 py-1 text-[10.5px] font-semibold text-white ring-1 ring-[#78A66E]/50 transition-colors hover:bg-[#1C3119]"
                         >
                           Yes, Next →
-                        </button>
-                        <button
+                        </motion.button>
+                        <motion.button
+                          whileTap={{ scale: 0.96 }}
+                          transition={SPRING_SNAP}
                           type="button"
                           onClick={() => {
                             setStepTimerTotal((t) => t + 120);
                             setStepTimerLeft((l) => l + 120);
                             setStepTimerRunning(true);
                           }}
-                          className="rounded-full bg-[#1C120D]/80 px-2.5 py-1 text-[10.5px] font-semibold text-[#F5DFC6] ring-1 ring-white/20 hover:bg-[#2A1B15]"
+                          className="hud-glass rounded-full px-2.5 py-1 text-[10.5px] font-semibold text-[#F5DFC6] ring-1 ring-white/15 transition-colors hover:bg-[#2A1B15]/90"
                         >
                           Wait (+2m)
-                        </button>
-                        <button
+                        </motion.button>
+                        <motion.button
+                          whileTap={{ scale: 0.96 }}
+                          transition={SPRING_SNAP}
                           type="button"
                           onClick={() => {
                             setIsPlaying(false);
                             onPauseAudio();
                             setIsCheckPanOpen(true);
                           }}
-                          className="inline-flex items-center gap-1 rounded-full bg-[#C65D3B] px-2.5 py-1 text-[10.5px] font-semibold text-white hover:bg-[#AE4B2C]"
+                          className="inline-flex items-center gap-1 rounded-full bg-[#C65D3B] px-2.5 py-1 text-[10.5px] font-semibold text-white transition-colors hover:bg-[#AE4B2C]"
                         >
-                          <Camera className="h-3 w-3" />
+                          <Camera className="h-3 w-3" strokeWidth={1.65} />
                           <span>Check Pan</span>
-                        </button>
+                        </motion.button>
                       </div>
                     </div>
                   </>
@@ -1421,70 +1576,91 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                 {/* ================= FINAL COMPLETION SUMMARY ================= */}
                 {activeChapter.kind === 'serve' && (
                   <div className="absolute inset-0 z-10 flex flex-col items-center justify-center px-6 pb-20 text-center">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#264222]/92 px-3.5 py-1 text-[11px] font-semibold text-[#E8F6E3]">
-                      <Sparkles className="h-3.5 w-3.5" />
+                    <motion.span
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.36, ease: EASE_EDITORIAL }}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#264222]/92 px-3.5 py-1 text-[11px] font-semibold text-[#E8F6E3] ring-1 ring-[#78A66E]/40"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" strokeWidth={1.65} />
                       <span>Cooking Complete</span>
-                    </span>
-                    <h2 className="font-editorial mt-2.5 text-[32px] leading-tight font-semibold text-[#FFF8EE] drop-shadow-[0_4px_18px_rgba(0,0,0,0.68)] sm:text-[48px]">
+                    </motion.span>
+                    <MaskedReveal
+                      as="h2"
+                      delay={0.05}
+                      className="font-editorial mt-2.5 text-[32px] leading-tight font-semibold text-[#FFF8EE] drop-shadow-[0_4px_18px_rgba(0,0,0,0.68)] sm:text-[48px]"
+                    >
                       Garma-garam taiyaar!
-                    </h2>
-                    <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-[11.5px] font-semibold text-[#F5DFC6] tabular-nums">
-                      <span className="rounded-full bg-[#1B120D]/72 px-3 py-1">
+                    </MaskedReveal>
+                    <motion.div
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.4, delay: 0.14, ease: EASE_EDITORIAL }}
+                      className="mt-3 flex flex-wrap items-center justify-center gap-2 text-[11.5px] font-semibold text-[#F5DFC6] tabular-nums"
+                    >
+                      <span className="hud-glass rounded-full px-3 py-1">
                         {recipe.ingredients.length} exact ingredients
                       </span>
-                      <span className="rounded-full bg-[#1B120D]/72 px-3 py-1">
+                      <span className="hud-glass rounded-full px-3 py-1">
                         {getPrepMinutes(recipe)} mins · {servings} servings
                       </span>
-                      <span className="rounded-full bg-[#1B120D]/72 px-3 py-1">
+                      <span className="hud-glass rounded-full px-3 py-1">
                         {appliedSwapsList.length} smart swap{appliedSwapsList.length === 1 ? '' : 's'} used
                       </span>
-                    </div>
+                    </motion.div>
                     <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-                      <button
+                      <motion.button
+                        whileTap={{ scale: 0.96 }}
+                        transition={SPRING_SNAP}
                         type="button"
                         onClick={() => jumpToChapter(0, true)}
                         className="inline-flex items-center gap-1.5 rounded-full bg-[#C65D3B] px-4 py-2 text-[12.5px] font-semibold text-white hover:bg-[#AE4B2C]"
                       >
-                        <RotateCcw className="h-3.5 w-3.5" />
+                        <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.65} />
                         <span>Replay</span>
-                      </button>
-                      <button
+                      </motion.button>
+                      <motion.button
+                        whileTap={{ scale: 0.96 }}
+                        transition={SPRING_SNAP}
                         type="button"
                         onClick={() => void handleCopyRecipe()}
                         className="inline-flex items-center gap-1.5 rounded-full bg-[#264222] px-4 py-2 text-[12.5px] font-semibold text-white hover:bg-[#1C3119]"
                       >
-                        <Copy className="h-3.5 w-3.5" />
+                        {copiedNotice === 'Copied List!' ? (
+                          <StrokeCheckmark className="h-3.5 w-3.5 text-[#9AD28E]" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" strokeWidth={1.65} />
+                        )}
                         <span>{copiedNotice || 'Copy Exact List'}</span>
-                      </button>
-                      <button
+                      </motion.button>
+                      <motion.button
+                        whileTap={{ scale: 0.96 }}
+                        transition={SPRING_SNAP}
                         type="button"
                         onClick={onExit}
                         className="rounded-full bg-[#FDFBF8] px-4 py-2 text-[12.5px] font-semibold text-[#201612] hover:bg-[#F4ECE2]"
                       >
                         Cook Another Dish
-                      </button>
+                      </motion.button>
                     </div>
                   </div>
                 )}
 
                 {/* ================= BOTTOM YOUTUBE-STYLE CHROME ================= */}
                 <div className="absolute inset-x-0 bottom-0 z-20 flex flex-col px-3 pt-2 pb-2 sm:px-5 sm:pb-2.5">
-                  {/* Live Subtitles + 5-Bar Voice Equalizer */}
+                  {/* Live Subtitles + 7-Bar GPU-Only Audio-Reactive Waveform */}
                   <div className="mb-2 flex flex-wrap items-center justify-center gap-2 px-1 text-center">
-                    <div className="inline-flex max-w-[94%] flex-col items-center rounded-lg bg-[#120C08]/78 px-3 py-1 backdrop-blur-xs">
+                    <div className="hud-glass inline-flex max-w-[94%] flex-col items-center rounded-xl px-3.5 py-1.5">
                       <div className="flex items-center gap-2">
-                        <div className="flex h-3 items-end gap-[2px]">
-                          {[0.5, 0.85, 1, 0.72, 0.45].map((mult, idx) => (
+                        <div className="flex h-3.5 items-end gap-[2px]" aria-hidden="true">
+                          {[0, 1, 2, 3, 4, 5, 6].map((idx) => (
                             <span
                               key={idx}
-                              className="w-[2px] rounded-full bg-[#E3A02E] transition-all duration-75"
-                              style={{
-                                height: `${
-                                  isAudioPlaying && !isMuted
-                                    ? Math.max(22, Math.min(100, speechAmplitude * mult * 110))
-                                    : 22
-                                }%`,
+                              ref={(el) => {
+                                eqBarsRef.current[idx] = el;
                               }}
+                              className="h-full w-[2px] origin-bottom rounded-full bg-[#E3A02E]"
+                              style={{ transform: 'scaleY(0.16)', willChange: 'transform' }}
                             />
                           ))}
                         </div>
@@ -1506,41 +1682,89 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                         onClick={handleReplayScene}
                         className="animate-pulse inline-flex items-center gap-1 rounded-full bg-[#C65D3B] px-3 py-1 text-[11px] font-semibold text-white"
                       >
-                        <Volume2 className="h-3.5 w-3.5" />
+                        <Volume2 className="h-3.5 w-3.5" strokeWidth={1.65} />
                         <span>Tap for Hindi Voice</span>
                       </button>
                     )}
                   </div>
 
-                  {/* Clickable Chaptered Terracotta Scrubber */}
+                  {/* YouTube-Grade Chaptered Terracotta Scrubber (GPU-only scaleY / scaleX + Floating Real-Photo Preview) */}
                   <div
-                    className="group/bar relative mb-2 flex h-3 cursor-pointer items-center gap-[3px]"
+                    ref={scrubberTrackRef}
+                    className="group/bar relative mb-2 flex h-4 cursor-pointer items-center gap-[3px]"
+                    onMouseMove={(e) => {
+                      const rect = scrubberTrackRef.current?.getBoundingClientRect();
+                      if (!rect) return;
+                      const raw = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+                      scrubberRawX.set(raw);
+                      scrubberCardX.set(Math.max(82, Math.min(rect.width - 82, raw)));
+                    }}
                     onMouseLeave={() => setHoveredChapter(null)}
                   >
-                    {hoveredChapter && (
-                      <div
-                        style={{ left: `${Math.min(86, Math.max(8, hoverX))}%` }}
-                        className="pointer-events-none absolute -top-7 -translate-x-1/2 rounded bg-[#1A120E]/95 px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap text-[#FAF6F0] ring-1 ring-white/15"
-                      >
-                        {hoveredChapter.shortLabel} · {hoveredChapter.title.replace(/^Step \d+:\s*/, '')}
-                      </div>
-                    )}
+                    <AnimatePresence>
+                      {hoveredChapter && (
+                        <motion.div
+                          key="scrubber-preview"
+                          initial={{ opacity: 0, y: 6, scale: 0.94 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: 4, scale: 0.95 }}
+                          transition={{ duration: 0.16, ease: EASE_EDITORIAL }}
+                          style={{ x: smoothScrubberCardX, willChange: 'transform, opacity' }}
+                          className="hud-glass pointer-events-none absolute -top-[128px] left-0 z-30 -ml-[82px] w-[164px] overflow-hidden rounded-xl p-1 ring-1 ring-white/15"
+                        >
+                          <div className="relative aspect-[16/10] w-full overflow-hidden rounded-lg bg-[#1A120E]">
+                            <img
+                              src={hoveredChapterThumb}
+                              alt={hoveredChapter.title}
+                              className="h-full w-full object-cover"
+                            />
+                            <span className="absolute right-1 bottom-1 rounded bg-[#140D09]/85 px-1 py-0.5 text-[9px] font-semibold text-[#FAF6F0] tabular-nums">
+                              {fmtClock(chapterStartMs[hoveredChapter.index] || 0)}
+                            </span>
+                          </div>
+                          <div className="px-1 pt-1 pb-0.5 text-left">
+                            <p className="text-[9px] font-bold tracking-[0.12em] text-[#E3A02E] uppercase">
+                              {hoveredChapter.shortLabel}
+                            </p>
+                            <p className="truncate text-[10.5px] font-semibold text-[#FAF6F0]">
+                              {hoveredChapter.title.replace(/^Step \d+:\s*/, '')}
+                            </p>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+
+                    {/* Cursor-tracking ivory scrub thumb (outer GPU translateX, inner scale/opacity) */}
+                    <motion.span
+                      aria-hidden="true"
+                      style={{ x: smoothScrubberX, willChange: 'transform' }}
+                      className="pointer-events-none absolute top-1/2 left-0 z-20 -mt-[5.5px] -ml-[5.5px] h-[11px] w-[11px]"
+                    >
+                      <span
+                        className={`block h-full w-full rounded-full bg-[#FAF6F0] shadow-[0_2px_8px_rgba(0,0,0,0.55)] ring-2 ring-[#C65D3B]/60 transition-[transform,opacity] duration-150 ${
+                          hoveredChapter ? 'scale-100 opacity-100' : 'scale-0 opacity-0'
+                        }`}
+                      />
+                    </motion.span>
+
                     {chapters.map((ch, idx) => {
-                      const fill =
-                        idx < chapterIndex ? 100 : idx === chapterIndex ? Math.round(effectiveProgress * 100) : 0;
+                      const fillRatio =
+                        idx < chapterIndex ? 1 : idx === chapterIndex ? effectiveProgress : 0;
                       return (
                         <div
                           key={ch.id}
                           style={{ flexGrow: Math.max(0.6, ch.durationMs / totalDurationMs) }}
-                          onMouseMove={(e) => {
-                            const rect = e.currentTarget.parentElement?.getBoundingClientRect();
-                            if (rect) setHoverX(((e.clientX - rect.left) / rect.width) * 100);
-                            setHoveredChapter(ch);
-                          }}
+                          onMouseEnter={() => setHoveredChapter(ch)}
                           onClick={() => jumpToChapter(idx, true)}
-                          className="relative h-1.5 overflow-hidden rounded-full bg-white/25 transition-all group-hover/bar:h-2"
+                          className="relative h-1 origin-center overflow-hidden rounded-full bg-white/25 transition-transform duration-150 group-hover/bar:scale-y-[1.7]"
                         >
-                          <div className="h-full rounded-full bg-[#C65D3B] transition-[width] duration-100" style={{ width: `${fill}%` }} />
+                          <div
+                            className="h-full w-full origin-left rounded-full bg-[#C65D3B]"
+                            style={{
+                              transform: `scaleX(${fillRatio.toFixed(4)})`,
+                              willChange: 'transform',
+                            }}
+                          />
                         </div>
                       );
                     })}
@@ -1549,28 +1773,32 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                   {/* Control Row */}
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[#FAF6F0]">
                     <div className="flex items-center gap-1 sm:gap-2">
-                      <button
+                      <motion.button
+                        whileTap={{ scale: 0.94 }}
+                        transition={SPRING_SNAP}
                         type="button"
                         onClick={handleTogglePlayPause}
-                        className="flex h-8 w-8 items-center justify-center rounded-full bg-[#C65D3B] text-white hover:bg-[#AE4B2C]"
+                        className="flex h-8 w-8 items-center justify-center rounded-full bg-[#C65D3B] text-white transition-colors hover:bg-[#AE4B2C]"
                         title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
                       >
-                        {isPlaying ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 translate-x-[1px] fill-current" />}
-                      </button>
+                        {isPlaying ? <Pause className="h-4 w-4 fill-current" strokeWidth={1.65} /> : <Play className="h-4 w-4 translate-x-[1px] fill-current" strokeWidth={1.65} />}
+                      </motion.button>
                       <button type="button" disabled={chapterIndex === 0} onClick={() => jumpToChapter(chapterIndex - 1, true)} className="rounded-lg p-1.5 hover:bg-white/10 disabled:opacity-35" title="Previous">
-                        <ChevronLeft className="h-4 w-4" />
+                        <ChevronLeft className="h-4 w-4" strokeWidth={1.65} />
                       </button>
                       <button type="button" disabled={chapterIndex >= chapters.length - 1} onClick={() => jumpToChapter(chapterIndex + 1, true)} className="rounded-lg p-1.5 hover:bg-white/10 disabled:opacity-35" title="Next">
-                        <ChevronRight className="h-4 w-4" />
+                        <ChevronRight className="h-4 w-4" strokeWidth={1.65} />
                       </button>
                       <button type="button" onClick={handleReplayScene} className="rounded-lg p-1.5 hover:bg-white/10" title="Replay Scene">
-                        <RotateCcw className="h-3.5 w-3.5" />
+                        <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.65} />
                       </button>
                       <button type="button" onClick={onToggleMute} className="rounded-lg p-1.5 hover:bg-white/10" title="Mute (M)">
-                        {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                        {isMuted ? <VolumeX className="h-4 w-4" strokeWidth={1.65} /> : <Volume2 className="h-4 w-4" strokeWidth={1.65} />}
                       </button>
-                      <span className="ml-1 text-[11px] font-medium text-[#EADFD5] tabular-nums">
-                        {fmtClock(currentElapsedMs)} / {fmtClock(totalDurationMs)}
+                      <span className="ml-1 inline-flex items-center gap-1 text-[11px] font-medium text-[#EADFD5] tabular-nums">
+                        <RollingNumber value={fmtClock(currentElapsedMs)} />
+                        <span className="opacity-65">/</span>
+                        <span>{fmtClock(totalDurationMs)}</span>
                       </span>
                     </div>
 
@@ -1581,7 +1809,7 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                         className="hidden max-w-[140px] items-center gap-1 truncate rounded-lg bg-white/10 px-2 py-1 text-[10px] font-semibold text-[#E3A02E] hover:bg-white/20 lg:inline-flex"
                         title={`${voiceTierLabel} · ${activeVoiceName}`}
                       >
-                        <Mic className="h-3 w-3 shrink-0" />
+                        <Mic className="h-3 w-3 shrink-0" strokeWidth={1.65} />
                         <span className="truncate">
                           {voiceTierLabel === 'Real Recording'
                             ? 'Real Voice'
@@ -1590,14 +1818,28 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                             : activeVoiceName.replace(/Microsoft\s+/i, '').replace(/\s*Online\s*\(Natural\)\s*-\s*Hindi\s*\(India\)/i, ' · HI')}
                         </span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setSubtitleMode((m) => (m === 'both' ? 'hi' : m === 'hi' ? 'en' : 'both'))}
-                        className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[10.5px] font-semibold hover:bg-white/20"
-                      >
-                        <Subtitles className="h-3 w-3" />
-                        <span>{subtitleMode === 'both' ? 'HI+EN' : subtitleMode.toUpperCase()}</span>
-                      </button>
+                      <div className="inline-flex items-center rounded-lg bg-white/10 p-0.5" title="Subtitle language">
+                        <Subtitles className="mx-1 hidden h-3 w-3 text-[#EADFD5]/80 sm:inline" strokeWidth={1.65} />
+                        {(['hi', 'en', 'both'] as const).map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => setSubtitleMode(m)}
+                            className={`relative rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                              subtitleMode === m ? 'text-[#180E0A]' : 'text-[#EADFD5] hover:text-white'
+                            }`}
+                          >
+                            {subtitleMode === m && (
+                              <motion.span
+                                layoutId="subtitle-mode-pill"
+                                transition={SPRING_SNAP}
+                                className="absolute inset-0 rounded-md bg-[#E3A02E]"
+                              />
+                            )}
+                            <span className="relative z-10">{m === 'both' ? 'HI+EN' : m.toUpperCase()}</span>
+                          </button>
+                        ))}
+                      </div>
                       <button
                         type="button"
                         onClick={handleCycleSpeed}
@@ -1751,13 +1993,16 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
               {quickPickDishes.map((dish) => {
                 const thumb = getVaultPhotoSync(dish.heroImageKey, awsConfig.cloudFrontMediaUrl);
                 return (
-                  <button
+                  <motion.button
                     key={dish.id}
                     type="button"
+                    whileHover={{ y: -2 }}
+                    whileTap={{ scale: 0.985 }}
+                    transition={SPRING_SNAP}
                     onMouseEnter={() => setHoveredIdleDishId(dish.id)}
                     onMouseLeave={() => setHoveredIdleDishId(null)}
                     onClick={() => onOpenDish(dish)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#E6DDD2] bg-[#FDFBF8] py-1 pr-2.5 pl-1 text-[11.5px] font-semibold text-[#201612] shadow-xs transition hover:-translate-y-0.5 hover:border-[#C65D3B] hover:bg-[#F8EBE4]/60"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#E6DDD2] bg-[#FDFBF8] py-1 pr-2.5 pl-1 text-[11.5px] font-semibold text-[#201612] shadow-xs transition-colors hover:border-[#C65D3B] hover:bg-[#F8EBE4]/60"
                   >
                     {thumb?.url && (
                       <img src={thumb.url} alt={dish.name} className="h-5 w-5 rounded-full object-cover ring-1 ring-[#E6DDD2]" />
@@ -1766,7 +2011,7 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                     <span className="rounded-full bg-[#F4ECE2] px-1.5 py-0.5 text-[10px] font-bold text-[#C65D3B] tabular-nums">
                       {getPrepMinutes(dish)}m
                     </span>
-                  </button>
+                  </motion.button>
                 );
               })}
             </div>
@@ -1789,7 +2034,7 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
               initial={{ x: '100%' }}
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
-              transition={{ type: 'tween', duration: 0.24 }}
+              transition={DRAWER_SPRING}
               className="fixed top-0 right-0 z-50 flex h-full w-full max-w-[390px] flex-col border-l border-[#E6DDD2] bg-[#FAF6F0] shadow-2xl"
             >
               <div className="flex items-center justify-between border-b border-[#E6DDD2] px-5 py-4">
@@ -1889,7 +2134,11 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                     onClick={() => void handleCopyRecipe()}
                     className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#264222] px-3 py-2 text-[12px] font-semibold text-white hover:bg-[#1C3119]"
                   >
-                    <Copy className="h-3.5 w-3.5" />
+                    {copiedNotice === 'Copied List!' ? (
+                      <StrokeCheckmark className="h-3.5 w-3.5 text-[#9AD28E]" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" strokeWidth={1.65} />
+                    )}
                     <span>{copiedNotice || 'Copy List'}</span>
                   </button>
                   <button
@@ -1916,17 +2165,26 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
       </AnimatePresence>
 
       {/* REAL-VS-REAL CHECK MY PAN MODAL */}
-      {isCheckPanOpen && activeStep && (
-        <div className="fixed inset-0 z-50">
-          <CheckMyPanOverlay
-            step={activeStep}
-            nextMeasureText={nextMeasureText}
-            awsConfig={awsConfig}
-            onVerdictChime={(status) => onPlayChime(status === 'ready' ? 'verdict_ready' : 'verdict_wait')}
-            onClose={() => setIsCheckPanOpen(false)}
-          />
-        </div>
-      )}
+      <AnimatePresence>
+        {isCheckPanOpen && activeStep && (
+          <motion.div
+            key="check-pan-modal"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: EASE_EDITORIAL }}
+            className="fixed inset-0 z-50"
+          >
+            <CheckMyPanOverlay
+              step={activeStep}
+              nextMeasureText={nextMeasureText}
+              awsConfig={awsConfig}
+              onVerdictChime={(status) => onPlayChime(status === 'ready' ? 'verdict_ready' : 'verdict_wait')}
+              onClose={() => setIsCheckPanOpen(false)}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

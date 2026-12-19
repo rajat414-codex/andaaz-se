@@ -128,14 +128,57 @@
 .bg-film-grain {
   background-image: radial-gradient(rgba(255, 248, 238, 0.35) 0.55px, transparent 0.55px);
   background-size: 3px 3px;
-  opacity: 0.03;
+  opacity: 0.025;
+}
+
+/* Warm translucent editorial micro-chrome (HUD pills only — never heavy card boxes) */
+.hud-glass {
+  background-color: rgba(24, 15, 11, 0.68);
+  backdrop-filter: blur(12px) saturate(125%);
+  -webkit-backdrop-filter: blur(12px) saturate(125%);
+  border-top: 1px solid rgba(255, 248, 238, 0.16);
+  box-shadow: 0 8px 24px -10px rgba(10, 6, 4, 0.55);
+}
+
+@keyframes andaazDriftA {
+  0% {
+    transform: translate3d(0%, 0%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(8%, 6%, 0) scale(1.08);
+  }
+  100% {
+    transform: translate3d(-4%, 3%, 0) scale(1.02);
+  }
+}
+
+@keyframes andaazDriftB {
+  0% {
+    transform: translate3d(0%, 0%, 0) scale(1.02);
+  }
+  50% {
+    transform: translate3d(-9%, -7%, 0) scale(1.1);
+  }
+  100% {
+    transform: translate3d(4%, -4%, 0) scale(1);
+  }
+}
+
+.animate-ambient-a {
+  animation: andaazDriftA 18s ease-in-out infinite alternate;
+}
+
+.animate-ambient-b {
+  animation: andaazDriftB 22s ease-in-out infinite alternate;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-ken-burns,
   .animate-ken-burns-paused,
   .animate-steam,
-  .animate-flame {
+  .animate-flame,
+  .animate-ambient-a,
+  .animate-ambient-b {
     animation: none;
   }
 }
