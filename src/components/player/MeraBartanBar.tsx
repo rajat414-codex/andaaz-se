@@ -9,12 +9,13 @@ interface MeraBartanBarProps {
   servings: number;
   baseServings: number;
   awsConfig: AwsConfigState;
+  variant?: 'dark' | 'light';
   onSelectVessel: (vesselId: VesselId) => void;
   onChangeServings: (next: number) => void;
 }
 
 /**
- * Compact "Mera Bartan" calibration control inside the player header:
+ * Compact "Mera Bartan" calibration control:
  * Real photographed Indian vessels + live servings multiplier recalculating every line.
  */
 export const MeraBartanBar: React.FC<MeraBartanBarProps> = ({
@@ -22,31 +23,43 @@ export const MeraBartanBar: React.FC<MeraBartanBarProps> = ({
   servings,
   baseServings,
   awsConfig,
+  variant = 'dark',
   onSelectVessel,
   onChangeServings,
 }) => {
   const [open, setOpen] = useState(false);
+  const isLight = variant === 'light';
 
   return (
     <div className="relative flex items-center gap-1.5">
       {/* Compact Servings Counter */}
-      <div className="flex items-center gap-1 rounded-full bg-[#FFF8EE]/16 px-2 py-0.5 text-[10.5px] font-semibold text-[#FFF8EE] backdrop-blur-xs transition hover:scale-[1.03]">
+      <div
+        className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
+          isLight
+            ? 'border border-[#E6DDD2] bg-[#FDFBF8] text-[#201612]'
+            : 'bg-[#FFF8EE]/16 text-[#FFF8EE] backdrop-blur-xs hover:scale-[1.03]'
+        }`}
+      >
         <button
           type="button"
           onClick={() => onChangeServings(Math.max(1, servings - 1))}
-          className="rounded-full p-0.5 transition hover:bg-white/20 active:scale-95"
+          className={`rounded-full p-0.5 transition active:scale-95 ${
+            isLight ? 'hover:bg-[#F4ECE2]' : 'hover:bg-white/20'
+          }`}
           aria-label="Decrease servings"
         >
-          <Minus className="h-2.5 w-2.5" />
+          <Minus className="h-3 w-3" />
         </button>
-        <span className="min-w-[44px] text-center">{servings} srv</span>
+        <span className="min-w-[46px] text-center tabular-nums">{servings} srv</span>
         <button
           type="button"
-          onClick={() => onChangeServings(Math.min(10, servings + 1))}
-          className="rounded-full p-0.5 transition hover:bg-white/20 active:scale-95"
+          onClick={() => onChangeServings(Math.min(12, servings + 1))}
+          className={`rounded-full p-0.5 transition active:scale-95 ${
+            isLight ? 'hover:bg-[#F4ECE2]' : 'hover:bg-white/20'
+          }`}
           aria-label="Increase servings"
         >
-          <Plus className="h-2.5 w-2.5" />
+          <Plus className="h-3 w-3" />
         </button>
       </div>
 
@@ -54,10 +67,14 @@ export const MeraBartanBar: React.FC<MeraBartanBarProps> = ({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF8EE]/18 px-2.5 py-1 text-[10.5px] font-semibold text-[#FFF8EE] backdrop-blur-xs transition hover:scale-[1.03] hover:bg-[#FFF8EE]/28 active:scale-[0.98]"
+        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition active:scale-[0.98] ${
+          isLight
+            ? 'border border-[#E6DDD2] bg-[#FDFBF8] text-[#201612] hover:border-[#C65D3B] hover:bg-[#F8EBE4]/50'
+            : 'bg-[#FFF8EE]/18 text-[#FFF8EE] backdrop-blur-xs hover:scale-[1.03] hover:bg-[#FFF8EE]/28'
+        }`}
       >
-        <Scale className="h-3 w-3 text-[#E3A02E]" />
-        <span>
+        <Scale className={`h-3 w-3 ${isLight ? 'text-[#C65D3B]' : 'text-[#E3A02E]'}`} />
+        <span className="max-w-[140px] truncate sm:max-w-none">
           {selectedVessel.name} ({selectedVessel.scaleLabel})
         </span>
         <ChevronDown className="h-3 w-3" />
