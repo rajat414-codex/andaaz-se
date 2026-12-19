@@ -328,6 +328,27 @@ class AndaazAudioController {
     this.lastKeepAliveMs = 0;
   }
 
+  /**
+   * Cancels active playback cleanly with a 60ms queue-reset buffer for glitch-free scrubbing.
+   */
+  async prepareSeekReset() {
+    this.stop();
+    await delay(60);
+  }
+
+  getLiveTelemetry() {
+    return {
+      usingAudioEl: this.usingAudioEl,
+      usingSpeech: this.usingSpeech,
+      audioCurrentTimeMs:
+        this.usingAudioEl && this.audioEl ? Math.round(this.audioEl.currentTime * 1000) : 0,
+      amplitude: this.currentAmplitude,
+      viseme: this.currentViseme,
+      emphasize: this.currentEmphasize,
+      playbackSpeed: this.playbackSpeed || 1,
+    };
+  }
+
   stop() {
     this.sessionId += 1;
     this.clearTimers();

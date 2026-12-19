@@ -108,10 +108,34 @@
   will-change: transform, opacity;
 }
 
+@keyframes andaazFlameFlicker {
+  0%, 100% {
+    transform: scaleY(1) scaleX(1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: scaleY(1.16) scaleX(0.94);
+    opacity: 1;
+  }
+}
+
+.animate-flame {
+  transform-origin: bottom center;
+  animation: andaazFlameFlicker 0.9s ease-in-out infinite;
+}
+
+/* Subtle 2.5% photographic film-grain overlay for warm editorial studio depth */
+.bg-film-grain {
+  background-image: radial-gradient(rgba(255, 248, 238, 0.35) 0.55px, transparent 0.55px);
+  background-size: 3px 3px;
+  opacity: 0.03;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-ken-burns,
   .animate-ken-burns-paused,
-  .animate-steam {
+  .animate-steam,
+  .animate-flame {
     animation: none;
   }
 }

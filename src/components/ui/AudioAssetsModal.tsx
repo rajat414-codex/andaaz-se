@@ -17,6 +17,9 @@ interface AudioAssetsModalProps {
   customAudioMap: Record<string, string>;
   customHostPoses?: Record<string, string>;
   onUploadHostPose?: (poseKey: string, url: string) => void;
+  onUploadHostVideo?: (slot: string, url: string) => void;
+  showSyncMonitor?: boolean;
+  onToggleSyncMonitor?: () => void;
 }
 
 const HOST_POSE_SLOTS = [
@@ -43,6 +46,9 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
   customAudioMap,
   customHostPoses = {},
   onUploadHostPose,
+  onUploadHostVideo,
+  showSyncMonitor = false,
+  onToggleSyncMonitor,
 }) => {
   const [isRecording, setIsRecording] = useState(false);
   const [recordError, setRecordError] = useState<string | null>(null);
@@ -409,14 +415,46 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
           </div>
         </div>
 
-        <div className="mt-4 flex justify-end">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-xl bg-[#2B211B] px-5 py-2 text-xs font-semibold text-white hover:bg-[#41322A]"
-          >
-            Done
-          </button>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+          {onToggleSyncMonitor ? (
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#DFCBB3] bg-[#FAF4EA] px-3 py-1.5 text-xs font-semibold text-[#2B211B]">
+              <input
+                type="checkbox"
+                checked={showSyncMonitor}
+                onChange={onToggleSyncMonitor}
+                className="h-3.5 w-3.5 accent-[#264222]"
+              />
+              <span>Show Live Sync Monitor (clock, host state, RMS)</span>
+            </label>
+          ) : (
+            <span />
+          )}
+          <div className="flex items-center gap-2">
+            {onUploadHostVideo && (
+              <label className="cursor-pointer rounded-xl border border-[#C65D3B] bg-[#F8EBE4] px-3 py-2 text-xs font-semibold text-[#9E462A] hover:bg-[#F2DDD1]">
+                Upload Host Video (.webm/.mp4)
+                <input
+                  type="file"
+                  accept="video/webm,video/mp4"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const name = file.name.toLowerCase();
+                    const slot = name.includes('cook') ? 'cook' : name.includes('idle') ? 'idle' : 'talk';
+                    onUploadHostVideo(slot, URL.createObjectURL(file));
+                  }}
+                />
+              </label>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl bg-[#2B211B] px-5 py-2 text-xs font-semibold text-white hover:bg-[#41322A]"
+            >
+              Done
+            </button>
+          </div>
         </div>
       </div>
     </div>

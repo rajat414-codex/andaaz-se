@@ -1,16 +1,21 @@
 import seedRecipes from '../data/seedRecipes.json';
-import { matchClassicRecipe } from '../data/classicRecipes';
+import { CLASSIC_RECIPES, matchClassicRecipe } from '../data/classicRecipes';
 
 /**
  * 3-Tier Never-Fail Recipe Engine (`src/services/recipeApi.js`):
- *  - Tier 1: Verified Seed Library (5 authentic Indian hero dishes with exact metric + Mera Bartan).
- *  - Tier 2: Live AWS Lambda / AI Endpoint (when configured) + free TheMealDB online fallback.
- *  - Tier 3: Smart Local Ingredient & Method Composer (zero-config fallback that parses ANY free-text
- *            dish like "mixed fried potato and onion", "paneer maggi", "garlic bread", or "dal tadka"
- *            into an authentic Indian cooking walkthrough — NEVER rejects input or emits "Main Base").
+ *  - Tier 1: 10 Curated Authentic Seed Dishes (exact metric + Mera Bartan).
+ *  - Tier 2: Live AWS Lambda / AI Endpoint (strict JSON validation) + free TheMealDB fallback.
+ *  - Tier 3: Smart Local Ingredient & Method Composer (zero-config fallback for any free-text dish).
  */
 
-const FORBIDDEN_PLACEHOLDERS = ['main base', 'core base', 'ingredient 1', 'placeholder'];
+const FORBIDDEN_PLACEHOLDERS = [
+  'main base',
+  'core base',
+  'basic spices',
+  'sample',
+  'ingredient 1',
+  'placeholder',
+];
 
 /**
  * Strict schema guard for Tier 2 AWS Lambda / LLM JSON responses.
@@ -34,6 +39,18 @@ export function validateRecipeSchema(recipe) {
 
 export function getSeedRecipes() {
   return seedRecipes;
+}
+
+export function getAllCuratedRecipes() {
+  const verified = seedRecipes.map((r) => ({ ...r, sourceType: r.sourceType || 'verified_seed' }));
+  const chai = getMasalaChaiSeed();
+  const classics = CLASSIC_RECIPES.filter((c) => c.id !== 'rajma-masala');
+  const seen = new Set();
+  return [...verified, chai, ...classics].filter((r) => {
+    if (seen.has(r.id)) return false;
+    seen.add(r.id);
+    return true;
+  });
 }
 
 function titleCase(str) {
@@ -347,7 +364,7 @@ async function fetchFromTheMealDb(query) {
   const clean = query.trim();
   if (clean.length < 3) return null;
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 2800);
+  const timer = setTimeout(() => controller.abort(), 2800);
   try {
     const res = await fetch(
       `https://www.themealdb.com/api/json/v1/1/search.php?s=${encodeURIComponent(clean)}`,
@@ -472,7 +489,7 @@ async function fetchFromTheMealDb(query) {
   } catch {
     return null;
   } finally {
-    window.clearTimeout(timer);
+    clearTimeout(timer);
   }
 }
 
@@ -1054,13 +1071,13 @@ function detectMethod(q) {
       sareeTheme: { base: '#5E7C5C', shade: '#435C41', border: '#E5C072', blouse: '#4C3329' },
     };
   }
-  if (/shake|smoothie|lassi|juice|drink/.test(q)) {
+  if (/shake|smoothie|lassi|juice|drink|soda|shikanji|mojito|lemonade|cooler|nimbu\s*pani|sharbat/.test(q)) {
     return {
       key: 'shake',
-      label: 'Chilled Blend',
-      hindiLabel: 'ठंडा शेक / ड्रिंक',
-      prepMinutes: 8,
-      sareeTheme: { base: '#8B5E42', shade: '#6A442C', border: '#E8C57B', blouse: '#475544' },
+      label: /soda|shikanji|mojito|lemonade|cooler|nimbu/.test(q) ? 'Chilled Refresher' : 'Chilled Blend',
+      hindiLabel: /soda|shikanji|mojito|lemonade|cooler|nimbu/.test(q) ? 'ठंडा रिफ्रेशिंग ड्रिंक' : 'ठंडा शेक / ड्रिंक',
+      prepMinutes: 6,
+      sareeTheme: { base: '#5E7C5C', shade: '#435C41', border: '#E5C072', blouse: '#4C3329' },
     };
   }
   if (/sandwich|toast|garlic bread|bread/.test(q)) {
@@ -1199,9 +1216,94 @@ function buildSmartLocalRecipe(rawQuery) {
   }));
 
   const isDrink = method.key === 'shake';
+  const isCitrusDrink = isDrink && /soda|shikanji|mojito|lemonade|cooler|nimbu|lime|sharbat/.test(q);
   const isToast = method.key === 'toast';
   const isNoodles = method.key === 'noodles';
-  const extras = isDrink
+  const extras = isCitrusDrink
+    ? [
+        {
+          id: `${slug}-soda`,
+          name: 'Chilled Club Soda / Sparkling Water',
+          hindiName: 'ठंडा सोडा या पानी',
+          metricValue: 400,
+          metricUnit: 'ml',
+          densityGPerMl: 1.0,
+          linkedStepId: `${slug}-step-2`,
+          imageKey: 'vessel-glass',
+          imageSearchQuery: 'Sparkling water',
+          alternatives: [
+            {
+              id: `${slug}-alt-water`,
+              title: 'Chilled Filtered Water',
+              hindiTitle: 'ठंडा पानी',
+              metricValue: 400,
+              metricUnit: 'ml',
+              densityGPerMl: 1.0,
+              stepAdaptation: 'Pour chilled water for classic non-fizzy shikanji.',
+              hindiAdaptation: 'बिना गैस के क्लासिक शिकंजी के लिए ठंडा पानी डालें।',
+              voiceDevanagari: 'सोडा न हो तो ठंडा सादा पानी डालें।',
+              voiceHinglish: 'Soda na ho to thanda paani daalein.',
+              imageKey: 'vessel-glass',
+              imageSearchQuery: 'Water',
+            },
+          ],
+        },
+        {
+          id: `${slug}-mint`,
+          name: 'Fresh Mint Leaves (Lightly Muddled)',
+          hindiName: 'ताज़ा पुदीना पत्ते',
+          metricValue: 15,
+          metricUnit: 'g',
+          densityGPerMl: 0.4,
+          linkedStepId: `${slug}-step-1`,
+          imageKey: 'sarson-ka-saag',
+          imageSearchQuery: 'Mint leaves',
+          alternatives: [
+            {
+              id: `${slug}-alt-basil`,
+              title: 'Sweet Basil / Coriander Hint',
+              hindiTitle: 'तुलसी या धनिया पत्ते',
+              metricValue: 10,
+              metricUnit: 'g',
+              densityGPerMl: 0.4,
+              stepAdaptation: 'Crush lightly to release fresh herbal aroma.',
+              hindiAdaptation: 'हल्का मसल कर खुशबू निकालें।',
+              voiceDevanagari: 'पुदीना न हो तो हल्की तुलसी के पत्ते लें।',
+              voiceHinglish: 'Pudina na ho to tulsi ke patte use karein.',
+              imageKey: 'sarson-ka-saag',
+              imageSearchQuery: 'Mint',
+            },
+          ],
+        },
+        {
+          id: `${slug}-sugar-salt`,
+          name: 'Sugar & Black Salt (Kala Namak)',
+          hindiName: 'चीनी व काला नमक',
+          metricValue: 25,
+          metricUnit: 'g',
+          densityGPerMl: 0.85,
+          linkedStepId: `${slug}-step-1`,
+          imageKey: 'ing-sugar',
+          imageSearchQuery: 'Sugar',
+          alternatives: [
+            {
+              id: `${slug}-alt-honey`,
+              title: 'Honey + Roasted Jeera Pinch',
+              hindiTitle: 'शहद व भुना जीरा',
+              metricValue: 25,
+              metricUnit: 'ml',
+              densityGPerMl: 1.3,
+              stepAdaptation: 'Stir honey in 30 ml room-temp water first so it dissolves smoothly.',
+              hindiAdaptation: 'पहले थोड़े गुनगुने पानी में घोल लें।',
+              voiceDevanagari: 'चीनी की जगह शहद और चुटकी भुना जीरा डालें।',
+              voiceHinglish: 'Cheeni ki jagah honey aur bhuna jeera daalein.',
+              imageKey: 'ing-sugar',
+              imageSearchQuery: 'Honey',
+            },
+          ],
+        },
+      ]
+    : isDrink
     ? [
         {
           id: `${slug}-milk`,
