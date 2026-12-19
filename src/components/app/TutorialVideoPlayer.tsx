@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   ExternalLink,
   Eye,
   List,
@@ -15,9 +16,11 @@ import {
   Minimize2,
   Pause,
   Play,
+  Printer,
   Repeat2,
   RotateCcw,
   Search,
+  Share2,
   Sparkles,
   Subtitles,
   Timer,
@@ -169,6 +172,7 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isCheckPanOpen, setIsCheckPanOpen] = useState(false);
+  const [copiedNotice, setCopiedNotice] = useState<string | null>(null);
 
   const [hoveredChapter, setHoveredChapter] = useState<Chapter | null>(null);
   const [hoverX, setHoverX] = useState(0);
@@ -325,15 +329,40 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
     [chapters.length, onStopAudio]
   );
 
-  // Trigger narration or timed Scene 0 / Serve animation
+  // Trigger narration for EVERY chapter — including immediate Hindi greeting on Scene 0 (Intro)
+  // so speechSynthesis starts right inside the user's click gesture (zero 3.2s dead silence!).
   const triggerChapterPlayback = useCallback(
     (ch: Chapter) => {
-      if (ch.kind === 'intro' || ch.kind === 'serve') {
-        onStopAudio();
+      if (ch.kind === 'intro') {
+        onPlaySceneNarration({
+          key: `${recipe.id}:welcome`,
+          assetKey: '',
+          devanagari: `नमस्ते! आज हम बनाएंगे ${recipe.hindiName}।`,
+          hinglish: `Namaste! Aaj hum banayenge ${recipe.name}.`,
+          durationMs: ch.durationMs,
+          onFinished: () => {
+            if (autoAdvance && autoAdvancedForChapterRef.current !== ch.index) {
+              autoAdvancedForChapterRef.current = ch.index;
+              setChapterIndex((curr) => (curr === 0 ? 1 : curr));
+            }
+          },
+        });
+        return;
+      }
+
+      if (ch.kind === 'serve') {
         setLocalChapterProgress(0);
-        if (ch.kind === 'serve') {
-          onPlayChime('dish_ready');
-        }
+        onPlayChime('dish_ready');
+        onPlaySceneNarration({
+          key: `${recipe.id}:serve`,
+          assetKey: '',
+          devanagari: `गरमागरम ${recipe.hindiName} तैयार है! परोसें और आनंद लें।`,
+          hinglish: `Garma-garam ${recipe.name} taiyaar hai! Serve karein aur enjoy karein.`,
+          durationMs: ch.durationMs,
+          onFinished: () => {
+            setIsPlaying(false);
+          },
+        });
         return;
       }
 
@@ -388,61 +417,17 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeChapter, chapterIndex, isPlaying, mode, playerMode]);
 
-  // Cleanup audio & timers on unmount
+  // Cleanup timers on unmount without killing fresh StrictMode mount playback before it begins
   useEffect(() => {
     return () => {
       if (timerRef.current) window.clearInterval(timerRef.current);
+      prevChapterRef.current = -1;
       onStopAudio();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Local timer loop strictly for Scene 0 (Intro) & final Serve card
-  useEffect(() => {
-    if (timerRef.current) {
-      window.clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    if (
-      mode !== 'active' ||
-      playerMode !== 'guided' ||
-      !isPlaying ||
-      (activeChapter.kind !== 'intro' && activeChapter.kind !== 'serve')
-    ) {
-      return;
-    }
-
-    const tickMs = 50;
-    const stepDelta = (tickMs * playbackSpeed) / activeChapter.durationMs;
-    timerRef.current = window.setInterval(() => {
-      setLocalChapterProgress((prev) => {
-        const next = Math.min(1, prev + stepDelta);
-        if (next >= 1) {
-          if (timerRef.current) window.clearInterval(timerRef.current);
-          if (activeChapter.kind === 'intro' && autoAdvance) {
-            window.setTimeout(() => {
-              setChapterIndex((curr) => (curr === 0 ? 1 : curr));
-            }, 60);
-          } else if (activeChapter.kind === 'serve') {
-            setIsPlaying(false);
-          }
-        }
-        return next;
-      });
-    }, tickMs);
-
-    return () => {
-      if (timerRef.current) {
-        window.clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
-    };
-  }, [activeChapter.durationMs, activeChapter.kind, autoAdvance, isPlaying, mode, playbackSpeed, playerMode]);
-
-  const effectiveChapterProgress =
-    activeChapter.kind === 'intro' || activeChapter.kind === 'serve'
-      ? localChapterProgress
-      : Math.max(0, Math.min(1, audioProgress));
+  const effectiveChapterProgress = Math.max(0, Math.min(1, audioProgress || localChapterProgress));
 
   const currentElapsedMs =
     (chapterStartMs[chapterIndex] || 0) +
@@ -530,12 +515,11 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
       onPauseAudio();
     } else {
       setIsPlaying(true);
-      if (activeChapter.kind === 'intro' || activeChapter.kind === 'serve') {
-        if (localChapterProgress >= 0.99) setLocalChapterProgress(0);
-      } else if (isAudioPlaying || audioProgress > 0.02) {
+      if (isAudioPlaying || audioProgress > 0.02) {
         onResumeAudio();
       } else {
-        prevChapterRef.current = -1;
+        prevChapterRef.current = chapterIndex;
+        triggerChapterPlayback(activeChapter);
       }
     }
   };
@@ -572,6 +556,91 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
     if (!clean) return;
     void onStartDish(clean);
   };
+
+  // Build formatted plain-text shopping/recipe list reflecting live servings, vessel & swaps
+  const buildExportText = useCallback(() => {
+    const lines = [
+      `${recipe.name} (${recipe.hindiName}) — ${servings} servings · ${selectedVessel.name}`,
+      `Prep time: ${getPrepMinutes(recipe)} mins`,
+      '',
+      'Ingredients:',
+      ...recipe.ingredients.map((ing) => {
+        const applied = appliedAlternatives[ing.id];
+        const calc = applied
+          ? formatPairedMeasure({ ...applied, name: applied.title }, selectedVessel, scaleFactor)
+          : formatPairedMeasure(ing, selectedVessel, scaleFactor);
+        const tick = checkedIngs[ing.id] ? '[x]' : '[ ]';
+        return `${tick} ${applied ? applied.title : ing.name} — ${calc.metric} (${calc.household})`;
+      }),
+      '',
+      'Steps:',
+      ...recipe.steps.map(
+        (st) => `${st.stepNumber}. ${st.title}: ${st.voice.englishMeaning}`
+      ),
+      '',
+      'Shared from AndaaZ Se (Exact Metric + Ghar Ka Naap)',
+    ];
+    return lines.join('\n');
+  }, [appliedAlternatives, checkedIngs, recipe, scaleFactor, selectedVessel, servings]);
+
+  const showToast = useCallback((msg: string) => {
+    setCopiedNotice(msg);
+    window.setTimeout(() => setCopiedNotice(null), 2200);
+  }, []);
+
+  const handleCopyRecipe = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(buildExportText());
+      showToast('Copied recipe list!');
+    } catch {
+      showToast('Clipboard unavailable');
+    }
+  }, [buildExportText, showToast]);
+
+  const handleShareRecipe = useCallback(async () => {
+    const text = buildExportText();
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: `${recipe.name} — AndaaZ Se`, text });
+        return;
+      } catch {
+        // User cancelled or share unsupported — fall through to copy
+      }
+    }
+    await handleCopyRecipe();
+  }, [buildExportText, handleCopyRecipe, recipe.name]);
+
+  const handlePrintRecipe = useCallback(() => {
+    window.print();
+  }, []);
+
+  // Tasteful keyboard shortcuts during active theater playback
+  useEffect(() => {
+    if (mode !== 'active') return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      const tag = (ev.target as HTMLElement | null)?.tagName?.toLowerCase() || '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (ev.key === 'Escape') {
+        if (isCheckPanOpen) setIsCheckPanOpen(false);
+        else if (isDrawerOpen) setIsDrawerOpen(false);
+        return;
+      }
+      if (ev.key === ' ') {
+        ev.preventDefault();
+        handleTogglePlayPause();
+      } else if (ev.key === 'ArrowRight' && chapterIndex < chapters.length - 1) {
+        advanceChapter(chapterIndex + 1, true);
+      } else if (ev.key === 'ArrowLeft' && chapterIndex > 0) {
+        advanceChapter(chapterIndex - 1, true);
+      } else if (ev.key.toLowerCase() === 'm') {
+        onToggleMute();
+      } else if (ev.key.toLowerCase() === 'f') {
+        handleToggleFullscreen();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const activeStep = activeChapter.kind === 'step' ? activeChapter.step : recipe.steps[0];
   const nextStep =
@@ -703,21 +772,21 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
           layout
           transition={{ type: 'spring', stiffness: 210, damping: 28 }}
           ref={playerWrapperRef}
-          className={`relative w-full overflow-hidden rounded-2xl border border-[#3B2A22]/55 bg-[#1B120D] shadow-[0_22px_54px_-20px_rgba(42,27,21,0.52)] ${
+          className={`relative w-full overflow-hidden rounded-2xl border border-[#2A1B15]/70 bg-[#2A1B15] shadow-[0_22px_54px_-20px_rgba(42,27,21,0.55)] ${
             mode === 'active'
               ? 'max-w-[min(1260px,calc((100vh-96px)*16/9))]'
               : 'max-w-[min(820px,calc((100vh-220px)*16/9))] min-w-[300px]'
           }`}
         >
           {/* LOCKED 16:9 VIDEO PLAYER FRAME */}
-          <div className="relative aspect-video w-full overflow-hidden bg-[#1B120D]">
+          <div className="relative aspect-video w-full overflow-hidden bg-[#2A1B15]">
             {/* ===================== IDLE PLAYER STATE (Does NOT auto-play) ===================== */}
             {mode === 'idle' ? (
-              <div className="relative h-full w-full">
+              <div className="relative h-full w-full overflow-hidden">
                 <img
                   src={idleHeroPhoto}
                   alt={idleDish.name}
-                  className="h-full w-full object-cover opacity-82 transition duration-500"
+                  className="animate-ken-burns h-full w-full object-cover opacity-86 transition-opacity duration-500"
                 />
                 <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(24,15,10,0.34)_0%,rgba(18,10,7,0.82)_100%)]" />
                 <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#140C08]/95 to-transparent" />
@@ -978,9 +1047,9 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                 {/* ================= SCENE 1: UNBOXED LEFT INGREDIENTS + RIGHT ALTERNATIVES ================= */}
                 {activeChapter.kind === 'ingredients' && (
                   <>
-                    {/* LEFT LANE: Sequential Plain Floating Text + Crisp Real Thumbnails */}
-                    <div className="absolute top-14 bottom-24 left-[3%] z-20 flex w-[94%] flex-col justify-center overflow-hidden md:w-[27%]">
-                      <p className="mb-1.5 text-[10px] font-bold tracking-[0.16em] text-[#E8B15E] uppercase drop-shadow">
+                    {/* LEFT LANE: Sequential Plain Floating Text + Crisp Real Thumbnails (md+) */}
+                    <div className="absolute top-14 bottom-24 left-[3%] z-20 hidden w-[27%] flex-col justify-center overflow-hidden md:flex">
+                      <p className="mb-1.5 text-[10px] font-bold tracking-[0.16em] text-[#E3A02E] uppercase drop-shadow">
                         Ingredients · {servings} Servings
                       </p>
                       <ul className="space-y-1.5 overflow-y-auto pr-1">
@@ -1020,7 +1089,7 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                               >
                                 <span
                                   className={`h-6 w-[2.5px] shrink-0 rounded-full transition ${
-                                    isCurrent ? 'bg-[#E8B15E]' : 'bg-transparent'
+                                    isCurrent ? 'bg-[#E3A02E]' : 'bg-transparent'
                                   }`}
                                 />
                                 <RealPhotoPiP
@@ -1128,9 +1197,9 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                 {/* ================= SCENE 2..N: STEP-BY-STEP COOKING OVERLAY ================= */}
                 {activeChapter.kind === 'step' && activeChapter.step && (
                   <>
-                    {/* LEFT LANE: Only Active Step's 1–3 Ingredients */}
-                    <div className="absolute top-14 bottom-24 left-[3%] z-20 flex w-[94%] flex-col justify-center md:w-[27%]">
-                      <p className="text-[10px] font-bold tracking-[0.16em] text-[#E8B15E] uppercase drop-shadow">
+                    {/* LEFT LANE: Only Active Step's 1–3 Ingredients (md+) */}
+                    <div className="absolute top-14 bottom-24 left-[3%] z-20 hidden w-[27%] flex-col justify-center md:flex">
+                      <p className="text-[10px] font-bold tracking-[0.16em] text-[#E3A02E] uppercase drop-shadow">
                         Add in This Step
                       </p>
                       <ul className="mt-2 space-y-2.5">
@@ -1252,8 +1321,8 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
 
                 {/* ================= BOTTOM YOUTUBE-STYLE PLAYER CHROME ================= */}
                 <div className="absolute inset-x-0 bottom-0 z-20 flex flex-col px-3 pt-2 pb-2 sm:px-5 sm:pb-2.5">
-                  {/* Live Subtitles Strip with Pulsing Waveform */}
-                  <div className="mb-2 flex items-end justify-center px-2 text-center">
+                  {/* Live Subtitles Strip with Pulsing Waveform + Audio Recovery Pill */}
+                  <div className="mb-2 flex flex-wrap items-center justify-center gap-2 px-2 text-center">
                     <div className="inline-flex max-w-[92%] flex-col items-center rounded-lg bg-[#120C08]/74 px-3 py-1 backdrop-blur-xs">
                       <div className="flex items-center gap-2">
                         <div className="flex h-3 items-end gap-[2px]">
@@ -1283,6 +1352,17 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                         </p>
                       )}
                     </div>
+
+                    {audioBlocked && (
+                      <button
+                        type="button"
+                        onClick={handleReplayScene}
+                        className="animate-pulse inline-flex items-center gap-1.5 rounded-full bg-[#C65D3B] px-3 py-1 text-[11px] font-semibold text-white shadow-md hover:bg-[#AE4B2C]"
+                      >
+                        <Volume2 className="h-3.5 w-3.5" />
+                        <span>Tap for Hindi Voice</span>
+                      </button>
+                    )}
                   </div>
 
                   {/* Clickable Chaptered Terracotta Timeline Scrubber */}
@@ -1391,6 +1471,21 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                     <div className="flex items-center gap-1 sm:gap-1.5">
                       <button
                         type="button"
+                        onClick={onOpenAudioModal}
+                        className="hidden max-w-[165px] items-center gap-1 truncate rounded-lg bg-white/10 px-2 py-1 text-[10px] font-semibold text-[#F5C56B] hover:bg-white/20 lg:inline-flex"
+                        title={`Active Hindi voice: ${activeVoiceName} (click to switch voice or add S3/Sarvam audio)`}
+                      >
+                        <Mic className="h-3 w-3 shrink-0" />
+                        <span className="truncate">
+                          {activeVoiceName
+                            .replace(/Microsoft\s+/i, '')
+                            .replace(/\s*Online\s*\(Natural\)\s*-\s*Hindi\s*\(India\)/i, ' · HI')
+                            .replace(/\s*\(hi-IN\)/i, ' · HI')}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() =>
                           setSubtitleMode((m) =>
                             m === 'both' ? 'hi' : m === 'hi' ? 'en' : 'both'
@@ -1445,6 +1540,132 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
           </div>
         </motion.div>
 
+        {/* ===================== MOBILE ACTIVE-SCENE COMPANION STRIP (< md) ===================== */}
+        {mode === 'active' && playerMode === 'guided' && (
+          <section className="mt-3 w-full max-w-[820px] rounded-2xl border border-[#E6DDD2] bg-[#FDFBF8] p-4 shadow-heirloom md:hidden">
+            {activeChapter.kind === 'ingredients' && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-[10.5px] font-bold tracking-[0.14em] text-[#C65D3B] uppercase">
+                    Ingredients ({recipe.ingredients.length}) · {servings} srv
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setIsDrawerOpen(true)}
+                    className="text-[11px] font-semibold text-[#264222] underline"
+                  >
+                    Full List
+                  </button>
+                </div>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {recipe.ingredients.map((ing) => {
+                    const applied = appliedAlternatives[ing.id];
+                    const calc = applied
+                      ? formatPairedMeasure({ ...applied, name: applied.title }, selectedVessel, scaleFactor)
+                      : formatPairedMeasure(ing, selectedVessel, scaleFactor);
+                    const isCur = ing.id === activeIngId;
+                    return (
+                      <button
+                        key={ing.id}
+                        type="button"
+                        onClick={() => setManualIngId(ing.id)}
+                        className={`flex shrink-0 items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left transition ${
+                          isCur
+                            ? 'border-[#C65D3B] bg-[#F8EBE4]'
+                            : 'border-[#E6DDD2] bg-[#FAF6F0]'
+                        }`}
+                      >
+                        <RealPhotoPiP
+                          imageKey={applied?.imageKey || ing.imageKey}
+                          searchQuery={applied?.imageSearchQuery || ing.imageSearchQuery}
+                          parentIngredientKey={recipe.heroImageKey}
+                          alt={applied ? applied.title : ing.name}
+                          awsConfig={awsConfig}
+                          className="h-8 w-8 shrink-0 rounded-lg border-[#E6DDD2]"
+                        />
+                        <div className="text-[11px] leading-tight">
+                          <p className="max-w-[110px] truncate font-semibold text-[#201612]">
+                            {applied ? applied.title : ing.name}
+                          </p>
+                          <p className="font-semibold text-[#264222] tabular-nums">
+                            {calc.metric} · {calc.household}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                {focusedIngredient && focusedIngredient.alternatives[0] && (() => {
+                  const alt = focusedIngredient.alternatives[0];
+                  const isApplied = appliedAlternatives[focusedIngredient.id]?.id === alt.id;
+                  const altCalc = formatPairedMeasure({ ...alt, name: alt.title }, selectedVessel, scaleFactor);
+                  return (
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-[#DFB6A5] bg-[#F8EBE4]/65 px-3 py-2">
+                      <div className="min-w-0 text-[11.5px]">
+                        <p className="truncate font-semibold text-[#201612]">
+                          No {focusedIngredient.name.split('(')[0].trim()}? → {alt.title}
+                        </p>
+                        <p className="text-[#6B5A4E] tabular-nums">
+                          {altCalc.metric} · {altCalc.household}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onApplyAlternative(focusedIngredient.id, alt, true)}
+                        className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold ${
+                          isApplied ? 'bg-[#264222] text-white' : 'bg-[#C65D3B] text-white'
+                        }`}
+                      >
+                        {isApplied ? 'Active' : 'Use Swap'}
+                      </button>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+
+            {activeChapter.kind === 'step' && activeChapter.step && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[10.5px] font-bold tracking-[0.14em] text-[#C65D3B] uppercase">
+                    Step {activeChapter.step.stepNumber}: {activeChapter.step.title}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPlaying(false);
+                      onPauseAudio();
+                      setIsCheckPanOpen(true);
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#C65D3B] px-3 py-1 text-[11px] font-semibold text-white"
+                  >
+                    <Camera className="h-3 w-3" />
+                    <span>Check My Pan</span>
+                  </button>
+                </div>
+                <div className="flex items-start gap-3">
+                  <RealPhotoPiP
+                    imageKey={activeChapter.step.imageKey}
+                    searchQuery={activeChapter.step.imageSearchQuery}
+                    parentIngredientKey={activeChapter.step.parentIngredientKey || recipe.heroImageKey}
+                    alt={activeChapter.step.title}
+                    awsConfig={awsConfig}
+                    className="aspect-[16/10] w-28 shrink-0 rounded-xl border-[#E6DDD2]"
+                  />
+                  <div className="min-w-0 flex-1 text-[12px]">
+                    <p className="font-semibold text-[#201612]">
+                      {activeChapter.step.visualCue.label}
+                    </p>
+                    <p className="font-hindi mt-0.5 text-[11px] text-[#6B5A4E]">
+                      {activeChapter.step.visualCue.hindiLabel}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
         {/* ===================== IDLE CONTROL BAR DIRECTLY BELOW 16:9 PLAYER ===================== */}
         {mode === 'idle' && (
           <motion.div
@@ -1463,7 +1684,7 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                   type="text"
                   value={dishInput}
                   onChange={(e) => setDishInput(e.target.value)}
-                  placeholder="Kya banana hai? e.g., Cold Coffee, Khichdi, Gajar ka Halwa, Paneer Tikka..."
+                  placeholder="Type any dish: Cold Coffee, Khichdi, Gajar ka Halwa, mixed fried potato and onion..."
                   className="w-full bg-transparent py-2 text-[14px] text-[#201612] placeholder:text-[#96867B] focus:outline-none"
                 />
               </div>
@@ -1648,6 +1869,40 @@ export const TutorialVideoPlayer: React.FC<TutorialVideoPlayerProps> = ({
                     ))}
                   </div>
                 </div>
+              </div>
+
+              {/* Drawer Export / Share Actions Footer */}
+              <div className="border-t border-[#E6DDD2] bg-[#F4ECE2]/70 px-5 py-3.5">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyRecipe()}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#264222] px-3 py-2 text-[12px] font-semibold text-white transition hover:bg-[#1C3119]"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>{copiedNotice || 'Copy List'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleShareRecipe()}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E6DDD2] bg-[#FDFBF8] px-3 py-2 text-[12px] font-semibold text-[#201612] hover:border-[#C65D3B]"
+                    title="Share recipe"
+                  >
+                    <Share2 className="h-3.5 w-3.5 text-[#C65D3B]" />
+                    <span>Share</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePrintRecipe}
+                    className="inline-flex items-center justify-center rounded-xl border border-[#E6DDD2] bg-[#FDFBF8] p-2 text-[#201612] hover:border-[#C65D3B]"
+                    title="Print recipe card"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <p className="mt-2 text-center text-[10px] text-[#7A6B60]">
+                  Shortcuts: Space Play/Pause · ←/→ Steps · M Mute · F Fullscreen
+                </p>
               </div>
             </motion.aside>
           </>

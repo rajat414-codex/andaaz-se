@@ -17,24 +17,26 @@ const MEASUREMENT_TOKEN_RE =
 export function scoreIndianWomanVoice(v) {
   const lang = (v.lang || '').toLowerCase();
   const name = (v.name || '').toLowerCase();
+  const isMale = /\b(madhur|hemant|prabhat|rishi|david|mark|george|daniel|ravi|male)\b/.test(name);
 
   if (lang.startsWith('hi')) {
-    if (/swara/.test(name)) return 125;
-    if (/google हिन्दी|google hindi/.test(name)) return 120;
-    if (/heera|kalpana|lekha|aditi|kajal|ananya|natural|neural|female/.test(name)) return 112;
-    if (/madhur|hemant|prabhat|male/.test(name)) return 55;
-    return 98;
+    if (/swara/.test(name)) return 145;
+    if (/google हिन्दी|google hindi/.test(name)) return 135;
+    if (/ananya|kajal|heera|kalpana|lekha|aditi|natural|neural|female/.test(name) && !isMale) return 120;
+    if (isMale) return 48;
+    return 106;
   }
 
-  if (lang === 'en-in') {
-    if (/neerja/.test(name)) return 108;
-    if (/heera|veena|natural|neural|female/.test(name)) return 82;
-    if (/rishi|prabhat|male/.test(name)) return 40;
-    return 60;
+  if (lang === 'en-in' || lang.startsWith('en-in')) {
+    if (/neerja/.test(name)) return 114;
+    if (/heera|veena|natural|neural|female/.test(name) && !isMale) return 96;
+    if (isMale) return 40;
+    return 72;
   }
 
-  if (/female|zira|samantha|aria|jenny|hazel|susan|google/.test(name)) return 22;
-  return 6;
+  if (/female|zira|samantha|aria|jenny|hazel|susan|sonia|libby|google/.test(name) && !isMale) return 26;
+  if (isMale) return 2;
+  return 8;
 }
 
 export function pickBestIndianWomanVoice(voices, preferredURI) {
@@ -237,22 +239,20 @@ class AndaazAudioController {
   }
 
   /**
-   * Unlocks Web Audio, HTML5 Audio, and speechSynthesis synchronously on the first user click.
+   * Unlocks Web Audio & speechSynthesis cleanly without queueing a silent dummy utterance
+   * (dummy space utterances + immediate cancel() can wedge Chrome/Edge synthesis queues).
    */
   unlock() {
     if (typeof window === 'undefined') return;
     this.ensureAudioContext();
     if ('speechSynthesis' in window) {
-      window.speechSynthesis.resume();
-      if (!this.unlocked) {
-        try {
-          const primer = new SpeechSynthesisUtterance(' ');
-          primer.volume = 0;
-          primer.rate = 2;
-          window.speechSynthesis.speak(primer);
-        } catch {
-          // Ignore primer failure
+      try {
+        window.speechSynthesis.getVoices();
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
         }
+      } catch {
+        // Ignore unlock quirks
       }
     }
     this.unlocked = true;
@@ -488,12 +488,14 @@ class AndaazAudioController {
 
       // Mode B: speechSynthesis fallback driven by word boundary + single-rAF cadence (zero setInterval!)
       if (this.usingSpeech && !this.muted) {
-        // Chrome ~15s cutoff keep-alive handled directly inside the single rAF loop
+        // Chrome-only ~15s cutoff keep-alive (skip on Edge so Swara Online is never chopped mid-word!)
+        const isEdge = typeof navigator !== 'undefined' && /Edg\//.test(navigator.userAgent);
         if (
+          !isEdge &&
           typeof window !== 'undefined' &&
           'speechSynthesis' in window &&
           window.speechSynthesis.speaking &&
-          nowMs - this.lastKeepAliveMs >= 9500
+          nowMs - this.lastKeepAliveMs >= 11500
         ) {
           this.lastKeepAliveMs = nowMs;
           if (window.speechSynthesis.paused) {
@@ -757,18 +759,35 @@ class AndaazAudioController {
       return;
     }
 
-    // 3. Smart Fallback Mode: speechSynthesis with 70ms post-cancel reset buffer
-    await delay(70);
-    if (this.sessionId !== activeSession) return;
+    // 3. Smart Fallback Mode: speechSynthesis — avoid unnecessary delay to keep user gesture alive!
+    const wasBusy =
+      typeof window !== 'undefined' &&
+      'speechSynthesis' in window &&
+      (window.speechSynthesis.speaking || window.speechSynthesis.pending);
+    if (wasBusy) {
+      await delay(45);
+      if (this.sessionId !== activeSession) return;
+    }
 
     const voices = await this.ensureVoicesLoaded();
     if (this.sessionId !== activeSession) return;
 
     const chosen = pickBestIndianWomanVoice(voices, preferredVoiceURI);
+    const localBackup =
+      voices.find((v) => v.localService && v.lang.toLowerCase().startsWith('hi')) ||
+      voices.find((v) => v.localService && v.lang.toLowerCase().startsWith('en-in')) ||
+      voices.find((v) => v.voiceURI !== chosen?.voiceURI && v.lang.toLowerCase().startsWith('en')) ||
+      null;
 
     if (typeof window !== 'undefined' && 'speechSynthesis' in window && chosen) {
+      const sanitizeForTts = (txt) =>
+        String(txt || '')
+          .replace(/[—–•·]+/g, ', ')
+          .replace(/\s+/g, ' ')
+          .trim();
+
       const isHindi = chosen.lang.toLowerCase().startsWith('hi');
-      const script = isHindi ? textDevanagari : textHinglish || textDevanagari;
+      const script = sanitizeForTts(isHindi ? textDevanagari : textHinglish || textDevanagari);
       const clauses = splitIntoNaturalClauses(script);
       const totalChars = Math.max(1, script.length);
 
@@ -809,64 +828,95 @@ class AndaazAudioController {
           this.currentEmphasize = MEASUREMENT_TOKEN_RE.test(word);
         };
 
-        const spokenOk = await new Promise((resolve) => {
-          if (this.sessionId !== activeSession) {
-            resolve(true);
-            return;
+        const speakWithVoice = (voiceObj, utterText) =>
+          new Promise((resolve) => {
+            if (this.sessionId !== activeSession) {
+              resolve({ ok: true, error: null });
+              return;
+            }
+            const useHi = voiceObj.lang.toLowerCase().startsWith('hi');
+            const utter = new SpeechSynthesisUtterance(utterText);
+            utter.voice = voiceObj;
+            utter.lang = useHi ? 'hi-IN' : voiceObj.lang || 'en-IN';
+            utter.rate = Math.max(0.68, Math.min(1.55, (speechRate || 0.94) * (this.playbackSpeed || 1)));
+            utter.pitch = 1.02;
+            utter.volume = 1.0;
+
+            if (words[0]) primeWord(words[0], 300);
+
+            utter.onboundary = (ev) => {
+              if (this.sessionId !== activeSession) return;
+              this.sawBoundary = true;
+              const word = extractWordAt(utterText, ev.charIndex || 0);
+              const approxMs = Math.max(190, Math.min(540, word.length * 68));
+              primeWord(word, approxMs);
+            };
+
+            utter.onpause = () => {
+              this.inSpeechSilence = true;
+              this.currentViseme = 'rest';
+              this.currentAmplitude = 0;
+            };
+            utter.onresume = () => {
+              this.inSpeechSilence = false;
+            };
+
+            let settled = false;
+            const finish = (ok, errName = null) => {
+              if (settled) return;
+              settled = true;
+              window.clearTimeout(guard);
+              this.speechPauseGap = true;
+              this.currentEmphasize = false;
+              resolve({ ok, error: errName });
+            };
+
+            utter.onend = () => finish(true, null);
+            utter.onerror = (ev) => {
+              const code = ev?.error || 'unknown';
+              if (code === 'not-allowed' || code === 'audio-busy') {
+                finish(false, code);
+              } else if (code === 'network' || code === 'synthesis-failed' || code === 'voice-unavailable') {
+                finish(false, code);
+              } else {
+                finish(true, null);
+              }
+            };
+            const guard = window.setTimeout(
+              () => finish(true, null),
+              Math.max(4500, utterText.length * 145 + 3200)
+            );
+
+            try {
+              if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+              window.speechSynthesis.speak(utter);
+            } catch {
+              finish(false, 'exception');
+            }
+          });
+
+        let result = await speakWithVoice(chosen, clause);
+
+        // Seamless retry on local backup voice (e.g. if remote Swara/Google हिन्दी hits network glitch)
+        if (
+          !result.ok &&
+          result.error !== 'not-allowed' &&
+          localBackup &&
+          this.sessionId === activeSession
+        ) {
+          const backupText = localBackup.lang.toLowerCase().startsWith('hi')
+            ? clause
+            : sanitizeForTts(textHinglish || clause);
+          onVoiceLabel?.(`${localBackup.name} (${localBackup.lang})`);
+          result = await speakWithVoice(localBackup, i === 0 ? backupText : clause);
+          if (!localBackup.lang.toLowerCase().startsWith('hi') && i === 0 && result.ok) {
+            // Backup already spoke the whole Hinglish line
+            completedChars = totalChars;
+            break;
           }
-          const utter = new SpeechSynthesisUtterance(clause);
-          utter.voice = chosen;
-          utter.lang = isHindi ? 'hi-IN' : chosen.lang || 'en-IN';
-          utter.rate = Math.max(0.65, Math.min(1.65, (speechRate || 0.94) * (this.playbackSpeed || 1)));
-          utter.pitch = 1.02;
-          utter.volume = 1.0;
+        }
 
-          if (words[0]) primeWord(words[0], 300);
-
-          // Smooth word-boundary driver synced to active Hindi/Hinglish word vowels/consonants
-          utter.onboundary = (ev) => {
-            if (this.sessionId !== activeSession) return;
-            this.sawBoundary = true;
-            const word = extractWordAt(clause, ev.charIndex || 0);
-            const approxMs = Math.max(190, Math.min(540, word.length * 68));
-            primeWord(word, approxMs);
-          };
-
-          utter.onpause = () => {
-            this.inSpeechSilence = true;
-            this.currentViseme = 'rest';
-            this.currentAmplitude = 0;
-          };
-          utter.onresume = () => {
-            this.inSpeechSilence = false;
-          };
-
-          let settled = false;
-          const finish = (ok) => {
-            if (settled) return;
-            settled = true;
-            window.clearTimeout(guard);
-            this.speechPauseGap = true;
-            this.currentEmphasize = false;
-            resolve(ok);
-          };
-
-          utter.onend = () => finish(true);
-          utter.onerror = (ev) => finish(ev?.error !== 'not-allowed');
-          const guard = window.setTimeout(
-            () => finish(true),
-            Math.max(4500, clause.length * 145 + 3200)
-          );
-
-          try {
-            window.speechSynthesis.resume();
-            window.speechSynthesis.speak(utter);
-          } catch {
-            finish(false);
-          }
-        });
-
-        if (!spokenOk) {
+        if (!result.ok && result.error === 'not-allowed') {
           this.clearTimers();
           this.usingSpeech = false;
           this.resetLipSync();

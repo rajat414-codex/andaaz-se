@@ -2,6 +2,12 @@ import { AwsConfigState } from '../types/cooking';
 
 export function getDefaultAwsConfig(): AwsConfigState {
   const env = (import.meta as unknown as { env?: Record<string, string> }).env || {};
+  let savedVoiceURI: string | undefined;
+  try {
+    savedVoiceURI = localStorage.getItem('andaaz_preferred_voice_uri') || undefined;
+  } catch {
+    savedVoiceURI = undefined;
+  }
   return {
     recipeApiUrl: env.VITE_AWS_RECIPE_API_URL || '',
     checkPanApiUrl: env.VITE_AWS_CHECK_PAN_URL || '',
@@ -9,7 +15,8 @@ export function getDefaultAwsConfig(): AwsConfigState {
     s3AudioBaseUrl: env.VITE_AWS_S3_AUDIO_BASE_URL || '',
     pexelsApiKey: env.VITE_PEXELS_API_KEY || '',
     unsplashAccessKey: env.VITE_UNSPLASH_ACCESS_KEY || '',
-    voiceMode: 'human_s3_only',
+    voiceMode: 'auto_hindi_woman',
+    preferredBrowserVoiceURI: savedVoiceURI,
     speechRate: 0.94,
     sarvamSpeaker: 'anushka',
   };

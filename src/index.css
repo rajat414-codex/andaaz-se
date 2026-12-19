@@ -2,7 +2,7 @@
 
 @theme {
   --font-sans: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
-  --font-serif: "Fraunces", Georgia, serif;
+  --font-serif: "Fraunces", "Goudy Old Style", Georgia, serif;
   --font-devanagari: "Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif;
 
   --color-cream: #faf6f0;
@@ -14,6 +14,7 @@
   --color-terracotta: #c65d3b;
   --color-terracotta-soft: #f8ebe4;
   --color-terracotta-border: #dfb6a5;
+  --color-saffron: #e3a02e;
   --color-espresso: #2a1b15;
   --color-ink: #201612;
   --color-body: #5f534c;

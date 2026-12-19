@@ -190,6 +190,19 @@ export function App() {
     setCustomHostPoses((prev) => ({ ...prev, [poseKey]: url }));
   }, []);
 
+  const handleChangeAwsConfig = useCallback((next: AwsConfigState) => {
+    setAwsConfig(next);
+    try {
+      if (next.preferredBrowserVoiceURI) {
+        localStorage.setItem('andaaz_preferred_voice_uri', next.preferredBrowserVoiceURI);
+      } else {
+        localStorage.removeItem('andaaz_preferred_voice_uri');
+      }
+    } catch {
+      // Ignore storage restrictions
+    }
+  }, []);
+
   const activeSceneKey = lastSceneMeta?.key || (activeRecipe ? `${activeRecipe.id}:intro` : '');
   const activeScriptText =
     lastSceneMeta?.devanagari || (activeRecipe ? activeRecipe.introVoice.devanagari : '');
@@ -257,7 +270,7 @@ export function App() {
           activeVoiceName={sceneAudio.activeVoiceName}
           availableVoices={sceneAudio.availableVoices}
           awsConfig={awsConfig}
-          onChangeAwsConfig={setAwsConfig}
+          onChangeAwsConfig={handleChangeAwsConfig}
           onAttachAudioUrl={handleAttachAudioUrl}
           onTestActiveVoice={handleTestActiveVoice}
           customAudioMap={customAudioMap}
