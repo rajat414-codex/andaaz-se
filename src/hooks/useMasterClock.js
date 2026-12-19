@@ -22,6 +22,7 @@ export function useMasterClock() {
   const [clockMs, setClockMs] = useState(0);
   const [amplitude, setAmplitude] = useState(0);
   const [activeVoiceName, setActiveVoiceName] = useState('Detecting Hindi Voice...');
+  const [voiceTierLabel, setVoiceTierLabel] = useState('Browser Fallback');
   const [availableVoices, setAvailableVoices] = useState([]);
 
   // High-frequency refs read at 60fps by HostStage & utensil action cues (zero re-render thrash!)
@@ -136,15 +137,22 @@ export function useMasterClock() {
       }
 
       await audioController.playScene({
+        sceneKey: req.sceneKey,
+        dishId: req.dishId || '',
+        sceneIndex: req.sceneIndex ?? 0,
+        sceneKind: req.sceneKind || 'step',
         audioUrl: resolvedUrl,
         textDevanagari: req.textDevanagari,
         textHinglish: req.textHinglish,
         fallbackDurationMs: durationRef.current,
         preferredVoiceURI: req.awsConfig?.preferredBrowserVoiceURI,
-        speechRate: req.awsConfig?.speechRate || 0.94,
+        voiceStyle: req.awsConfig?.voiceStyle || 'warm_creator',
+        speechRate: req.awsConfig?.speechRate,
         strictHumanOnly:
           req.awsConfig?.voiceMode === 'human_s3_only' &&
           Boolean(resolvedUrl === '' && req.awsConfig?.s3AudioBaseUrl?.trim()),
+        cloudTtsProxyUrl: req.awsConfig?.cloudTtsProxyUrl || '',
+        cloudTtsProvider: req.awsConfig?.cloudTtsProvider || 'polly_kajal',
         sarvamApiKey:
           req.awsConfig?.voiceMode === 'sarvam_bulbul' ? req.awsConfig?.sarvamApiKey : '',
         sarvamSpeaker: req.awsConfig?.sarvamSpeaker || 'anushka',
@@ -163,6 +171,7 @@ export function useMasterClock() {
         onEmphasis: (emp) => {
           emphasizeRef.current = emp;
         },
+        onVoiceTier: (tier) => setVoiceTierLabel(tier),
         onVoiceLabel: (label) => setActiveVoiceName(label),
         onBlocked: (blocked) => {
           setAudioBlocked(blocked);
@@ -276,6 +285,7 @@ export function useMasterClock() {
     clockMsRef,
     progressRef,
     activeVoiceName,
+    voiceTierLabel,
     availableVoices,
     unlockSpeechAndAudio,
     loadAndPlayScene,

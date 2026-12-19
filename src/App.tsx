@@ -37,6 +37,8 @@ export function App() {
   const [lastSceneMeta, setLastSceneMeta] = useState<{
     key: string;
     assetKey: string;
+    sceneIndex: number;
+    sceneKind: 'welcome' | 'ingredients' | 'step' | 'serve';
     devanagari: string;
     hinglish: string;
     durationMs: number;
@@ -97,6 +99,8 @@ export function App() {
       req: {
         key: string;
         assetKey: string;
+        sceneIndex: number;
+        sceneKind: 'welcome' | 'ingredients' | 'step' | 'serve';
         devanagari: string;
         hinglish: string;
         durationMs: number;
@@ -108,6 +112,8 @@ export function App() {
       setLastSceneMeta({
         key: req.key,
         assetKey: req.assetKey,
+        sceneIndex: req.sceneIndex,
+        sceneKind: req.sceneKind,
         devanagari: req.devanagari,
         hinglish: req.hinglish,
         durationMs: req.durationMs,
@@ -115,6 +121,9 @@ export function App() {
       void master.loadAndPlayScene(
         {
           sceneKey: req.key,
+          dishId: activeRecipe?.id || '',
+          sceneIndex: req.sceneIndex,
+          sceneKind: req.sceneKind,
           audioAssetKey: req.assetKey,
           textDevanagari: req.devanagari,
           textHinglish: req.hinglish,
@@ -126,7 +135,7 @@ export function App() {
         withSeekBuffer
       );
     },
-    [awsConfig, customAudioMap, master]
+    [activeRecipe?.id, awsConfig, customAudioMap, master]
   );
 
   const handleApplyAlternative = useCallback(
@@ -160,6 +169,17 @@ export function App() {
       } else {
         localStorage.removeItem('andaaz_preferred_voice_uri');
       }
+      if (next.voiceStyle) {
+        localStorage.setItem('andaaz_voice_style', next.voiceStyle);
+      }
+      if (next.cloudTtsProxyUrl) {
+        localStorage.setItem('andaaz_cloud_tts_proxy', next.cloudTtsProxyUrl);
+      } else {
+        localStorage.removeItem('andaaz_cloud_tts_proxy');
+      }
+      if (next.cloudTtsProvider) {
+        localStorage.setItem('andaaz_cloud_tts_provider', next.cloudTtsProvider);
+      }
     } catch {
       // Ignore storage errors
     }
@@ -175,6 +195,8 @@ export function App() {
       {
         key: `${activeRecipe.id}:intro`,
         assetKey: activeRecipe.introVoice.audioAssetKey,
+        sceneIndex: 1,
+        sceneKind: 'ingredients',
         devanagari: activeRecipe.introVoice.devanagari,
         hinglish: activeRecipe.introVoice.hinglish,
         durationMs: 10000,
@@ -207,6 +229,7 @@ export function App() {
           speechAmplitude={master.amplitude}
           playbackSpeed={master.playbackSpeed}
           activeVoiceName={master.activeVoiceName}
+          voiceTierLabel={master.voiceTierLabel}
           showSyncMonitor={showSyncMonitor}
           visemeRef={master.visemeRef as React.MutableRefObject<VisemeType>}
           amplitudeRef={master.amplitudeRef}
@@ -238,6 +261,7 @@ export function App() {
           activeSceneKey={activeSceneKey}
           activeScriptText={activeScriptText}
           activeVoiceName={master.activeVoiceName}
+          voiceTierLabel={master.voiceTierLabel}
           availableVoices={master.availableVoices}
           awsConfig={awsConfig}
           onChangeAwsConfig={handleChangeAwsConfig}

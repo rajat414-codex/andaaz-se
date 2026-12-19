@@ -189,14 +189,21 @@ export interface CheckPanResult {
   engineLabel: string;
 }
 
+export type VoiceTier = 'Real Recording' | 'Cloud Neural' | 'Browser Fallback';
+export type VoiceStyle = 'warm_creator' | 'crisp_quick';
+export type CloudTtsProvider = 'polly_kajal' | 'sarvam' | 'elevenlabs';
+
 export interface AwsConfigState {
   recipeApiUrl: string;
   checkPanApiUrl: string;
   cloudFrontMediaUrl: string;
   s3AudioBaseUrl: string;
+  cloudTtsProxyUrl?: string;
+  cloudTtsProvider?: CloudTtsProvider;
   pexelsApiKey: string;
   unsplashAccessKey: string;
   voiceMode: 'human_s3_only' | 'auto_hindi_woman' | 'sarvam_bulbul';
+  voiceStyle?: VoiceStyle;
   preferredBrowserVoiceURI?: string;
   speechRate: number;
   sarvamApiKey?: string;

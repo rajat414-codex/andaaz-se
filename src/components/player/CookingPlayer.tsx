@@ -84,6 +84,7 @@ interface CookingPlayerProps {
   speechAmplitude: number;
   playbackSpeed: number;
   activeVoiceName: string;
+  voiceTierLabel: string;
   showSyncMonitor: boolean;
   visemeRef: React.MutableRefObject<VisemeType>;
   amplitudeRef: React.MutableRefObject<number>;
@@ -99,6 +100,8 @@ interface CookingPlayerProps {
     req: {
       key: string;
       assetKey: string;
+      sceneIndex: number;
+      sceneKind: 'welcome' | 'ingredients' | 'step' | 'serve';
       devanagari: string;
       hinglish: string;
       durationMs: number;
@@ -142,6 +145,7 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
   speechAmplitude,
   playbackSpeed,
   activeVoiceName,
+  voiceTierLabel,
   showSyncMonitor,
   visemeRef,
   amplitudeRef,
@@ -351,6 +355,8 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
           {
             key: `${recipe.id}:welcome`,
             assetKey: '',
+            sceneIndex: 0,
+            sceneKind: 'welcome',
             devanagari: `नमस्ते! आज हम बनाएंगे ${recipe.hindiName}। चलिए, साथ मिलकर बिना अंदाज़े के परफ़ेक्ट रेसिपी बनाते हैं।`,
             hinglish: `Namaste! Aaj hum banayenge ${recipe.name}. Chaliye bina andaaze ke perfect banate hain!`,
             durationMs: ch.durationMs,
@@ -372,6 +378,8 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
           {
             key: `${recipe.id}:intro`,
             assetKey: recipe.introVoice.audioAssetKey,
+            sceneIndex: 1,
+            sceneKind: 'ingredients',
             devanagari: recipe.introVoice.devanagari,
             hinglish: recipe.introVoice.hinglish,
             durationMs: ch.durationMs,
@@ -394,6 +402,8 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
           {
             key: `${recipe.id}:${st.id}`,
             assetKey: st.voice.audioAssetKey,
+            sceneIndex: ch.index,
+            sceneKind: 'step',
             devanagari: st.voice.devanagari,
             hinglish: st.voice.hinglish,
             durationMs: ch.durationMs,
@@ -417,6 +427,8 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
         {
           key: `${recipe.id}:serve`,
           assetKey: '',
+          sceneIndex: ch.index,
+          sceneKind: 'serve',
           devanagari: `गरमागरम ${recipe.hindiName} तैयार है! परोसिए और आनंद लीजिए।`,
           hinglish: `Garma-garam ${recipe.name} taiyaar hai! Serve karein aur enjoy karein.`,
           durationMs: ch.durationMs,
@@ -1059,6 +1071,7 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                   <div className="pointer-events-none absolute top-13 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full border border-[#E3A02E]/45 bg-[#120C08]/88 px-3.5 py-1 text-[10px] font-semibold text-[#FAF6F0] tabular-nums backdrop-blur-sm">
                     <span className="text-[#E3A02E]">{clockMs}ms</span>
                     <span>state: <strong>{liveHostState}</strong></span>
+                    <span className="rounded-full bg-[#264222] px-2 py-0.5 text-[9.5px] text-[#E8F6E3]">{voiceTierLabel}</span>
                     <span className="hidden max-w-[140px] truncate sm:inline">{activeVoiceName}</span>
                     <span className="inline-flex h-2 w-12 overflow-hidden rounded-full bg-white/15">
                       <span
@@ -1566,11 +1579,15 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                         type="button"
                         onClick={onOpenAudioModal}
                         className="hidden max-w-[140px] items-center gap-1 truncate rounded-lg bg-white/10 px-2 py-1 text-[10px] font-semibold text-[#E3A02E] hover:bg-white/20 lg:inline-flex"
-                        title={activeVoiceName}
+                        title={`${voiceTierLabel} · ${activeVoiceName}`}
                       >
                         <Mic className="h-3 w-3 shrink-0" />
                         <span className="truncate">
-                          {activeVoiceName.replace(/Microsoft\s+/i, '').replace(/\s*Online\s*\(Natural\)\s*-\s*Hindi\s*\(India\)/i, ' · HI')}
+                          {voiceTierLabel === 'Real Recording'
+                            ? 'Real Voice'
+                            : voiceTierLabel === 'Cloud Neural'
+                            ? 'Cloud Neural'
+                            : activeVoiceName.replace(/Microsoft\s+/i, '').replace(/\s*Online\s*\(Natural\)\s*-\s*Hindi\s*\(India\)/i, ' · HI')}
                         </span>
                       </button>
                       <button

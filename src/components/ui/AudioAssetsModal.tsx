@@ -1,6 +1,32 @@
-import React, { useRef, useState } from 'react';
-import { Cloud, Mic, Square, Upload, Volume2, X, Check } from 'lucide-react';
-import { AwsConfigState, CookingStep, DishRecipe } from '../../types/cooking';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  Cloud,
+  Download,
+  FileJson,
+  Mic,
+  Square,
+  Trash2,
+  Upload,
+  Volume2,
+  X,
+} from 'lucide-react';
+import {
+  AwsConfigState,
+  CloudTtsProvider,
+  CookingStep,
+  DishRecipe,
+  VoiceStyle,
+  VoiceTier,
+} from '../../types/cooking';
+import { normalizeSpokenScript } from '../../utils/spokenScript';
+import {
+  buildAudioManifest,
+  deleteVoiceClip,
+  getVoiceClip,
+  listSavedVoiceMeta,
+  saveVoiceClip,
+} from '../../utils/voiceStorage';
 
 interface AudioAssetsModalProps {
   isOpen: boolean;
@@ -9,6 +35,7 @@ interface AudioAssetsModalProps {
   activeSceneKey: string;
   activeScriptText: string;
   activeVoiceName: string;
+  voiceTierLabel: VoiceTier | string;
   availableVoices: SpeechSynthesisVoice[];
   awsConfig: AwsConfigState;
   onChangeAwsConfig: (next: AwsConfigState) => void;
@@ -23,21 +50,21 @@ interface AudioAssetsModalProps {
 }
 
 const HOST_POSE_SLOTS = [
-  { key: 'idle', label: 'Idle (Smile)', file: 'host-idle.png' },
-  { key: 'talkOpen', label: 'Talk Open', file: 'host-talk-open.png' },
-  { key: 'talkClosed', label: 'Talk Closed', file: 'host-talk-closed.png' },
-  { key: 'pointLeft', label: 'Point Left', file: 'host-point-left.png' },
-  { key: 'pointRight', label: 'Point Right', file: 'host-point-right.png' },
-  { key: 'cook', label: 'Cook / Ladle', file: 'host-cook.png' },
+  { key: 'idle', label: 'Idle (Smile)' },
+  { key: 'talkOpen', label: 'Talk Open' },
+  { key: 'talkClosed', label: 'Talk Closed' },
+  { key: 'pointLeft', label: 'Point Left' },
+  { key: 'pointRight', label: 'Point Right' },
+  { key: 'cook', label: 'Cook / Ladle' },
 ];
 
 export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
   isOpen,
   onClose,
   recipe,
-  activeSceneKey,
   activeScriptText,
   activeVoiceName,
+  voiceTierLabel,
   availableVoices,
   awsConfig,
   onChangeAwsConfig,
@@ -50,411 +77,577 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
   showSyncMonitor = false,
   onToggleSyncMonitor,
 }) => {
-  const [isRecording, setIsRecording] = useState(false);
+  const [tab, setTab] = useState<'studio' | 'cloud'>('studio');
+  const [recordingKey, setRecordingKey] = useState<string | null>(null);
+  const [recSeconds, setRecSeconds] = useState(0);
   const [recordError, setRecordError] = useState<string | null>(null);
+  const [savedMeta, setSavedMeta] = useState<Record<string, { source: string; fileName: string }>>({});
+  const [previewUrls, setPreviewUrls] = useState<Record<string, string>>({});
+
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    void listSavedVoiceMeta().then((meta) => {
+      if (active) setSavedMeta(meta as Record<string, { source: string; fileName: string }>);
+    });
+    return () => {
+      active = false;
+      if (timerRef.current) window.clearInterval(timerRef.current);
+    };
+  }, [isOpen, recipe.id]);
 
   if (!isOpen) return null;
 
-  const scenes: { key: string; label: string; assetKey: string }[] = [
+  const scenes: {
+    index: number;
+    key: string;
+    label: string;
+    script: string;
+    kind: 'welcome' | 'ingredients' | 'step' | 'serve';
+  }[] = [
     {
-      key: `${recipe.id}:intro`,
-      label: 'Scene 1 · Intro, Ingredients & Alternatives',
-      assetKey: recipe.introVoice.audioAssetKey,
+      index: 0,
+      key: `${recipe.id}:welcome`,
+      label: 'Intro Greeting',
+      script: `नमस्ते! आज हम बनाएंगे ${recipe.hindiName}। चलिए, साथ मिलकर बिना अंदाज़े के परफ़ेक्ट रेसिपी बनाते हैं।`,
+      kind: 'welcome',
     },
-    ...recipe.steps.map((s: CookingStep) => ({
+    {
+      index: 1,
+      key: `${recipe.id}:intro`,
+      label: 'Scene 1 · Ingredients & Swaps',
+      script: recipe.introVoice.devanagari,
+      kind: 'ingredients',
+    },
+    ...recipe.steps.map((s: CookingStep, idx: number) => ({
+      index: idx + 2,
       key: `${recipe.id}:${s.id}`,
-      label: `Scene 2 · Step ${s.stepNumber}: ${s.title}`,
-      assetKey: s.voice.audioAssetKey,
+      label: `Step ${s.stepNumber}: ${s.title}`,
+      script: s.voice.devanagari,
+      kind: 'step' as const,
     })),
+    {
+      index: recipe.steps.length + 2,
+      key: `${recipe.id}:serve`,
+      label: 'Final Serve',
+      script: `गरमागरम ${recipe.hindiName} तैयार है! परोसिए और आनंद लीजिए।`,
+      kind: 'serve',
+    },
   ];
 
-  const handleUploadFile = (sceneKey: string, e: React.ChangeEvent<HTMLInputElement>) => {
+  const tierBadgeClass =
+    voiceTierLabel === 'Real Recording'
+      ? 'bg-[#264222] text-[#E8F6E3]'
+      : voiceTierLabel === 'Cloud Neural'
+      ? 'bg-[#E3A02E] text-[#201612]'
+      : 'bg-[#F8EBE4] text-[#9E462A] border border-[#DFB6A5]';
+
+  const handleUploadSceneAudio = async (
+    sceneKey: string,
+    index: number,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    onAttachAudioUrl(sceneKey, URL.createObjectURL(file));
+    const ok = await saveVoiceClip(sceneKey, file, {
+      mimeType: file.type || 'audio/mpeg',
+      fileName: file.name || `scene-${index}.mp3`,
+      source: 'user_recording',
+    });
+    const url = URL.createObjectURL(file);
+    onAttachAudioUrl(sceneKey, url);
+    setPreviewUrls((p) => ({ ...p, [sceneKey]: url }));
+    if (ok) {
+      setSavedMeta((p) => ({
+        ...p,
+        [sceneKey]: { source: 'user_recording', fileName: file.name },
+      }));
+    }
   };
 
-  const toggleRecord = async (sceneKey: string) => {
+  const toggleRecord = async (sceneKey: string, index: number) => {
     setRecordError(null);
-    if (isRecording && recorderRef.current) {
+    if (recordingKey && recorderRef.current) {
       recorderRef.current.stop();
-      setIsRecording(false);
+      if (timerRef.current) window.clearInterval(timerRef.current);
+      setRecordingKey(null);
       return;
     }
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      const rec = new MediaRecorder(stream);
       chunksRef.current = [];
-      recorder.ondataavailable = (ev) => {
+      rec.ondataavailable = (ev) => {
         if (ev.data.size > 0) chunksRef.current.push(ev.data);
       };
-      recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: 'audio/webm' });
-        onAttachAudioUrl(sceneKey, URL.createObjectURL(blob));
+      rec.onstop = () => {
+        const blob = new Blob(chunksRef.current, { type: rec.mimeType || 'audio/webm' });
+        const url = URL.createObjectURL(blob);
+        onAttachAudioUrl(sceneKey, url);
+        setPreviewUrls((p) => ({ ...p, [sceneKey]: url }));
+        void saveVoiceClip(sceneKey, blob, {
+          mimeType: blob.type,
+          fileName: `scene-${index}.webm`,
+          source: 'user_recording',
+        }).then((ok) => {
+          if (ok) {
+            setSavedMeta((p) => ({
+              ...p,
+              [sceneKey]: { source: 'user_recording', fileName: `scene-${index}.webm` },
+            }));
+          }
+        });
         stream.getTracks().forEach((t) => t.stop());
       };
-      recorderRef.current = recorder;
-      recorder.start();
-      setIsRecording(true);
+      rec.start();
+      recorderRef.current = rec;
+      setRecSeconds(0);
+      setRecordingKey(sceneKey);
+      timerRef.current = window.setInterval(() => setRecSeconds((s) => s + 1), 1000);
     } catch {
-      setRecordError('Microphone unavailable—please upload an MP3/WAV recording instead.');
+      setRecordError('Microphone access blocked — allow mic permission or upload an .mp3/.wav file.');
     }
   };
 
-  const hindiVoices = availableVoices.filter(
-    (v) => v.lang.toLowerCase().startsWith('hi') || v.lang.toLowerCase() === 'en-in'
-  );
-  const voiceOptions = hindiVoices.length > 0 ? hindiVoices : availableVoices;
+  const handleDeleteClip = async (sceneKey: string) => {
+    await deleteVoiceClip(sceneKey);
+    setSavedMeta((p) => {
+      const copy = { ...p };
+      delete copy[sceneKey];
+      return copy;
+    });
+    setPreviewUrls((p) => {
+      const copy = { ...p };
+      delete copy[sceneKey];
+      return copy;
+    });
+    onAttachAudioUrl(sceneKey, '');
+  };
+
+  const handleDownloadClip = async (sceneKey: string, index: number) => {
+    const stored = await getVoiceClip(sceneKey);
+    const url = stored?.blob ? URL.createObjectURL(stored.blob) : previewUrls[sceneKey] || customAudioMap[sceneKey];
+    if (!url) return;
+    const ext = stored?.mimeType?.includes('mpeg') ? 'mp3' : stored?.mimeType?.includes('wav') ? 'wav' : 'webm';
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `scene-${index}.${ext}`;
+    a.click();
+  };
+
+  const handleExportManifest = () => {
+    const manifest = buildAudioManifest(recipe, savedMeta);
+    const blob = new Blob([JSON.stringify(manifest, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${recipe.id}-audio-manifest.json`;
+    a.click();
+  };
+
+  const voiceStyle: VoiceStyle = awsConfig.voiceStyle || 'warm_creator';
+  const fmtSec = (s: number) =>
+    `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B211B]/45 p-4 backdrop-blur-xs">
-      <div className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-[#DFCBB3] bg-[#FFFDF8] p-6 shadow-2xl">
-        <div className="flex items-start justify-between gap-4 border-b border-[#EFE3D2] pb-4">
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#F5E4D3] text-[#B8593B]">
-              <Mic className="h-5 w-5" />
-            </span>
-            <div>
-              <h2 className="font-editorial text-lg font-bold text-[#2B211B]">
-                Human Hindi Audio & AWS Endpoints
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1D120D]/62 p-3 backdrop-blur-sm sm:p-5">
+      <div className="flex max-h-[90vh] w-full max-w-[740px] flex-col overflow-hidden rounded-3xl border border-[#DFCBB3] bg-[#FAF6F0] text-[#201612] shadow-2xl">
+        {/* Header */}
+        <div className="flex items-start justify-between gap-3 border-b border-[#E6DDD2] bg-[#FDFBF8] px-5 py-4">
+          <div>
+            <p className="text-[10.5px] font-bold tracking-[0.14em] text-[#C65D3B] uppercase">
+              3-Tier Natural Voice Studio &amp; AWS
+            </p>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <h2 className="font-editorial text-[21px] font-semibold text-[#201612]">
+                {recipe.name} — Voice &amp; Cloud
               </h2>
-              <p className="text-xs text-[#725A48]">
-                Active: <span className="font-semibold text-[#2B211B]">{activeVoiceName}</span>
-              </p>
+              <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${tierBadgeClass}`}>
+                {voiceTierLabel}
+              </span>
             </div>
+            <p className="mt-0.5 text-[11.5px] text-[#6B5A4E]">
+              Active: <strong>{activeVoiceName}</strong>
+            </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl p-1.5 text-[#7D6654] hover:bg-[#F3E9DA]"
+            className="rounded-full p-1.5 text-[#5F534C] hover:bg-[#F4ECE2]"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Audio Mode Selection */}
-        <div className="mt-4 space-y-3 rounded-2xl border border-[#DFCBB3] bg-[#FAF4EA] p-4">
-          <div className="flex items-center justify-between gap-2">
-            <label className="text-xs font-bold uppercase tracking-wider text-[#9A5339]">
-              Audio Mode
-            </label>
-            <button
-              type="button"
-              onClick={onTestActiveVoice}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2B211B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#41322A]"
-            >
-              <Volume2 className="h-3.5 w-3.5" />
-              <span>Preview Audio</span>
-            </button>
-          </div>
-
-          <div className="grid gap-2 sm:grid-cols-3">
+        {/* Tabs + Voice Style Toggle */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6DDD2] bg-[#F4ECE2]/70 px-5 py-2.5">
+          <div className="inline-flex rounded-xl border border-[#E6DDD2] bg-[#FDFBF8] p-0.5">
             {[
-              {
-                id: 'human_s3_only',
-                title: 'Human Recordings / S3',
-                sub: 'Auto-uses Hindi woman voice until S3 URL is set',
-              },
-              { id: 'sarvam_bulbul', title: 'Sarvam AI (Anushka)', sub: 'Natural Indian Hindi API' },
-              {
-                id: 'auto_hindi_woman',
-                title: 'Browser Hindi Voice',
-                sub: 'Swara / Google हिन्दी / en-IN',
-              },
-            ].map((m) => (
+              { id: 'studio', label: 'Voice Studio' },
+              { id: 'cloud', label: 'Cloud, Host & AWS' },
+            ].map((t) => (
               <button
-                key={m.id}
+                key={t.id}
                 type="button"
-                onClick={() =>
-                  onChangeAwsConfig({ ...awsConfig, voiceMode: m.id as AwsConfigState['voiceMode'] })
-                }
-                className={`rounded-xl border p-2.5 text-left transition ${
-                  awsConfig.voiceMode === m.id
-                    ? 'border-[#C46D4E] bg-[#FFFDF8]'
-                    : 'border-[#E6D6C2] bg-white/60 hover:border-[#D4BFA6]'
+                onClick={() => setTab(t.id as 'studio' | 'cloud')}
+                className={`rounded-lg px-3.5 py-1.5 text-[12px] font-semibold transition ${
+                  tab === t.id ? 'bg-[#264222] text-white' : 'text-[#5F534C] hover:text-[#201612]'
                 }`}
               >
-                <p className="text-xs font-bold text-[#2B211B]">{m.title}</p>
-                <p className="text-[10px] text-[#7A6250]">{m.sub}</p>
+                {t.label}
               </button>
             ))}
           </div>
 
-          {awsConfig.voiceMode === 'auto_hindi_woman' && voiceOptions.length > 0 && (
-            <select
-              value={awsConfig.preferredBrowserVoiceURI || ''}
-              onChange={(e) =>
-                onChangeAwsConfig({
-                  ...awsConfig,
-                  preferredBrowserVoiceURI: e.target.value || undefined,
-                })
-              }
-              className="w-full rounded-xl border border-[#D8C3AA] bg-white px-2.5 py-2 text-xs"
-            >
-              <option value="">Auto-pick best Indian Hindi woman voice</option>
-              {voiceOptions.map((v) => (
-                <option key={v.voiceURI} value={v.voiceURI}>
-                  {v.name} ({v.lang})
-                </option>
-              ))}
-            </select>
-          )}
-
-          {awsConfig.voiceMode === 'sarvam_bulbul' && (
-            <div className="grid gap-2 sm:grid-cols-2">
-              <input
-                type="password"
-                value={awsConfig.sarvamApiKey || ''}
-                onChange={(e) => onChangeAwsConfig({ ...awsConfig, sarvamApiKey: e.target.value })}
-                placeholder="Sarvam API Key (sk_...)"
-                className="rounded-xl border border-[#D8C3AA] bg-white px-3 py-2 text-xs"
-              />
-              <select
-                value={awsConfig.sarvamSpeaker || 'anushka'}
-                onChange={(e) =>
-                  onChangeAwsConfig({
-                    ...awsConfig,
-                    sarvamSpeaker: e.target.value as AwsConfigState['sarvamSpeaker'],
-                  })
-                }
-                className="rounded-xl border border-[#D8C3AA] bg-white px-3 py-2 text-xs"
+          <div className="inline-flex items-center gap-1 rounded-xl border border-[#E6DDD2] bg-[#FDFBF8] p-0.5 text-[11px] font-semibold">
+            {([
+              { id: 'warm_creator', label: 'Warm & Calm' },
+              { id: 'crisp_quick', label: 'Crisp & Quick' },
+            ] as const).map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => onChangeAwsConfig({ ...awsConfig, voiceStyle: s.id })}
+                className={`rounded-lg px-2.5 py-1 transition ${
+                  voiceStyle === s.id
+                    ? 'bg-[#C65D3B] text-white'
+                    : 'text-[#5F534C] hover:text-[#201612]'
+                }`}
               >
-                <option value="anushka">Anushka</option>
-                <option value="manisha">Manisha</option>
-                <option value="vidya">Vidya</option>
-              </select>
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Scrollable Body */}
+        <div className="flex-1 overflow-y-auto px-5 py-4">
+          {tab === 'studio' ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DFB6A5] bg-[#F8EBE4]/70 px-4 py-3">
+                <div className="min-w-0 flex-1 text-[12px]">
+                  <p className="font-semibold text-[#201612]">
+                    Spoken Hindi Normalizer Active (Creator Cadence)
+                  </p>
+                  <p className="font-hindi mt-0.5 truncate text-[11.5px] text-[#6B5A4E]">
+                    &ldquo;{normalizeSpokenScript(activeScriptText, { isHindi: true, voiceStyle }).text}&rdquo;
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onTestActiveVoice}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#264222] px-3 py-1.5 text-[11.5px] font-semibold text-white hover:bg-[#1C3119]"
+                  >
+                    <Volume2 className="h-3.5 w-3.5" />
+                    <span>Test Active</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportManifest}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6DDD2] bg-[#FDFBF8] px-3 py-1.5 text-[11.5px] font-semibold text-[#201612] hover:border-[#C65D3B]"
+                    title="Export public/audio/ drop-in manifest JSON"
+                  >
+                    <FileJson className="h-3.5 w-3.5 text-[#C65D3B]" />
+                    <span>Manifest</span>
+                  </button>
+                </div>
+              </div>
+
+              {recordError && (
+                <p className="rounded-xl bg-[#FCEAE5] px-3 py-2 text-[12px] text-[#A43825]">
+                  {recordError}
+                </p>
+              )}
+
+              <div className="space-y-2.5">
+                {scenes.map((sc) => {
+                  const isRec = recordingKey === sc.key;
+                  const meta = savedMeta[sc.key];
+                  const localUrl = previewUrls[sc.key] || customAudioMap[sc.key];
+                  const hasReal = Boolean(meta || localUrl);
+                  const spoken = normalizeSpokenScript(sc.script, {
+                    isHindi: true,
+                    voiceStyle,
+                    sceneKind: sc.kind,
+                  });
+
+                  return (
+                    <div
+                      key={sc.key}
+                      className="rounded-2xl border border-[#E6DDD2] bg-[#FDFBF8] p-3.5"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-[12.5px] font-bold text-[#201612]">{sc.label}</p>
+                            <span className="rounded-full bg-[#F4ECE2] px-2 py-0.5 text-[9.5px] font-semibold text-[#6B5A4E]">
+                              public/audio/{recipe.id}/scene-{sc.index}.mp3
+                            </span>
+                            {hasReal && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#264222]/12 px-2 py-0.5 text-[9.5px] font-bold text-[#264222]">
+                                <Check className="h-2.5 w-2.5" />
+                                Real Recording
+                              </span>
+                            )}
+                          </div>
+                          <p className="font-hindi mt-1 text-[11.5px] leading-snug text-[#5F534C]">
+                            {spoken.text}
+                          </p>
+                        </div>
+
+                        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void toggleRecord(sc.key, sc.index)}
+                            className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold text-white transition ${
+                              isRec ? 'bg-[#A63A28]' : 'bg-[#C65D3B] hover:bg-[#AE4B2C]'
+                            }`}
+                          >
+                            {isRec ? (
+                              <>
+                                <Square className="h-3 w-3 fill-current" />
+                                <span className="tabular-nums">{fmtSec(recSeconds)}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Mic className="h-3 w-3" />
+                                <span>{hasReal ? 'Re-record' : 'Record'}</span>
+                              </>
+                            )}
+                          </button>
+
+                          <label className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#E6DDD2] bg-[#FAF6F0] px-2.5 py-1.5 text-[11px] font-semibold text-[#201612] hover:border-[#C65D3B]">
+                            <Upload className="h-3 w-3" />
+                            <span>Upload</span>
+                            <input
+                              type="file"
+                              accept="audio/mpeg,audio/wav,audio/mp4,audio/m4a,audio/webm,audio/*"
+                              className="hidden"
+                              onChange={(e) => void handleUploadSceneAudio(sc.key, sc.index, e)}
+                            />
+                          </label>
+
+                          {hasReal && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void handleDownloadClip(sc.key, sc.index)}
+                                className="rounded-xl border border-[#E6DDD2] p-1.5 text-[#264222] hover:bg-[#F4ECE2]"
+                                title="Download clip for public/audio/"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteClip(sc.key)}
+                                className="rounded-xl border border-[#E6DDD2] p-1.5 text-[#A43825] hover:bg-[#FCEAE5]"
+                                title="Remove saved clip"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      {localUrl && (
+                        <audio controls src={localUrl} className="mt-2 h-8 w-full" />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {/* Tier 2: Cloud Neural TTS Backend Proxy (ZERO secret keys exposed!) */}
+              <div className="space-y-2.5 rounded-2xl border border-[#E6DDD2] bg-[#FDFBF8] p-4">
+                <p className="text-[11px] font-bold tracking-[0.12em] text-[#C65D3B] uppercase">
+                  Tier 2 · Cloud Neural TTS Backend Proxy (No Secrets in Frontend)
+                </p>
+                <div className="grid gap-2 sm:grid-cols-[1fr_200px]">
+                  <input
+                    type="url"
+                    value={awsConfig.cloudTtsProxyUrl || ''}
+                    onChange={(e) =>
+                      onChangeAwsConfig({ ...awsConfig, cloudTtsProxyUrl: e.target.value })
+                    }
+                    placeholder="https://your-lambda-url/tts (Polly / Sarvam / ElevenLabs)"
+                    className="rounded-xl border border-[#D8C3AA] bg-[#FAF6F0] px-3 py-2 text-xs"
+                  />
+                  <select
+                    value={awsConfig.cloudTtsProvider || 'polly_kajal'}
+                    onChange={(e) =>
+                      onChangeAwsConfig({
+                        ...awsConfig,
+                        cloudTtsProvider: e.target.value as CloudTtsProvider,
+                      })
+                    }
+                    className="rounded-xl border border-[#D8C3AA] bg-[#FAF6F0] px-2.5 py-2 text-xs"
+                  >
+                    <option value="polly_kajal">AWS Polly Neural · Kajal (hi-IN)</option>
+                    <option value="sarvam">Sarvam AI · Anushka</option>
+                    <option value="elevenlabs">ElevenLabs Hindi</option>
+                  </select>
+                </div>
+                <p className="text-[11px] text-[#6B5A4E]">
+                  Returns audio bytes/base64 cached automatically in IndexedDB so replays are instant and free.
+                </p>
+              </div>
+
+              {/* Tier 3: Browser Fallback Voice Picker */}
+              <div className="space-y-2 rounded-2xl border border-[#E6DDD2] bg-[#FDFBF8] p-4">
+                <p className="text-[11px] font-bold tracking-[0.12em] text-[#6B5A4E] uppercase">
+                  Tier 3 · Offline Browser Fallback Voice
+                </p>
+                <select
+                  value={awsConfig.preferredBrowserVoiceURI || ''}
+                  onChange={(e) =>
+                    onChangeAwsConfig({
+                      ...awsConfig,
+                      preferredBrowserVoiceURI: e.target.value || undefined,
+                    })
+                  }
+                  className="w-full rounded-xl border border-[#D8C3AA] bg-[#FAF6F0] px-3 py-2 text-xs"
+                >
+                  <option value="">Auto-pick best Indian Hindi woman voice (Swara → Google हिन्दी → Neerja)</option>
+                  {availableVoices.map((v) => (
+                    <option key={v.voiceURI} value={v.voiceURI}>
+                      {v.name} ({v.lang})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Host Video & PNG Cutout Hot-Swap */}
+              {onUploadHostPose && (
+                <div className="space-y-2 rounded-2xl border border-[#E6DDD2] bg-[#FDFBF8] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] font-bold tracking-[0.12em] text-[#C65D3B] uppercase">
+                        Host Stage Media (`public/host/`)
+                      </p>
+                      <p className="text-[10.5px] text-[#6B5A4E]">
+                        Supports transparent `.webm/.mp4` loops and 6 cutout PNG frames.
+                      </p>
+                    </div>
+                    <div className="flex gap-1.5">
+                      {onUploadHostVideo && (
+                        <label className="cursor-pointer rounded-xl border border-[#C65D3B] bg-[#F8EBE4] px-2.5 py-1.5 text-[10.5px] font-semibold text-[#9E462A]">
+                          Video (.webm/.mp4)
+                          <input
+                            type="file"
+                            accept="video/webm,video/mp4"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              const name = file.name.toLowerCase();
+                              const slot = name.includes('cook') ? 'cook' : name.includes('idle') ? 'idle' : 'talk';
+                              onUploadHostVideo(slot, URL.createObjectURL(file));
+                            }}
+                          />
+                        </label>
+                      )}
+                      <label className="cursor-pointer rounded-xl bg-[#C65D3B] px-2.5 py-1.5 text-[10.5px] font-semibold text-white">
+                        Upload PNGs
+                        <input
+                          type="file"
+                          accept="image/png,image/webp,image/jpeg"
+                          multiple
+                          className="hidden"
+                          onChange={(e) => {
+                            for (const file of Array.from(e.target.files || [])) {
+                              const n = file.name.toLowerCase();
+                              const url = URL.createObjectURL(file);
+                              if (n.includes('talk-open') || n.includes('talk_open')) onUploadHostPose('talkOpen', url);
+                              else if (n.includes('talk-closed') || n.includes('talk_closed')) onUploadHostPose('talkClosed', url);
+                              else if (n.includes('left')) onUploadHostPose('pointLeft', url);
+                              else if (n.includes('right')) onUploadHostPose('pointRight', url);
+                              else if (n.includes('cook') || n.includes('stir')) onUploadHostPose('cook', url);
+                              else onUploadHostPose('idle', url);
+                            }
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                    {HOST_POSE_SLOTS.map((slot) => (
+                      <label
+                        key={slot.key}
+                        className={`flex cursor-pointer items-center justify-between rounded-xl border px-2.5 py-1.5 text-[10.5px] ${
+                          customHostPoses[slot.key]
+                            ? 'border-[#264222] bg-[#E8F6E3]/40'
+                            : 'border-[#E6DDD2] bg-[#FAF6F0]'
+                        }`}
+                      >
+                        <span className="truncate font-semibold">{slot.label}</span>
+                        <span className="text-[9.5px] font-bold text-[#9E462A]">
+                          {customHostPoses[slot.key] ? '✓' : 'Swap'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/png,image/webp,image/jpeg"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) onUploadHostPose(slot.key, URL.createObjectURL(f));
+                          }}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* AWS Kiro Endpoints */}
+              <div className="space-y-2 rounded-2xl border border-[#E6DDD2] bg-[#FDFBF8] p-4">
+                <div className="flex items-center gap-1.5 text-[12px] font-bold text-[#201612]">
+                  <Cloud className="h-4 w-4 text-[#C65D3B]" />
+                  <span>AWS Endpoints (Kiro) &amp; Real-Photo Keys</span>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <input type="url" value={awsConfig.recipeApiUrl} onChange={(e) => onChangeAwsConfig({ ...awsConfig, recipeApiUrl: e.target.value })} placeholder="Lambda Recipe API URL" className="rounded-xl border border-[#D8C3AA] bg-[#FAF6F0] px-3 py-1.5 text-xs" />
+                  <input type="url" value={awsConfig.checkPanApiUrl} onChange={(e) => onChangeAwsConfig({ ...awsConfig, checkPanApiUrl: e.target.value })} placeholder="Check My Pan Lambda URL" className="rounded-xl border border-[#D8C3AA] bg-[#FAF6F0] px-3 py-1.5 text-xs" />
+                  <input type="url" value={awsConfig.cloudFrontMediaUrl} onChange={(e) => onChangeAwsConfig({ ...awsConfig, cloudFrontMediaUrl: e.target.value })} placeholder="CloudFront Media Vault URL" className="rounded-xl border border-[#D8C3AA] bg-[#FAF6F0] px-3 py-1.5 text-xs" />
+                  <input type="url" value={awsConfig.s3AudioBaseUrl} onChange={(e) => onChangeAwsConfig({ ...awsConfig, s3AudioBaseUrl: e.target.value })} placeholder="S3 / CloudFront Audio Base URL" className="rounded-xl border border-[#D8C3AA] bg-[#FAF6F0] px-3 py-1.5 text-xs" />
+                  <input type="password" value={awsConfig.pexelsApiKey} onChange={(e) => onChangeAwsConfig({ ...awsConfig, pexelsApiKey: e.target.value })} placeholder="Optional Pexels Key" className="rounded-xl border border-[#D8C3AA] bg-[#FAF6F0] px-3 py-1.5 text-xs" />
+                  <input type="password" value={awsConfig.unsplashAccessKey} onChange={(e) => onChangeAwsConfig({ ...awsConfig, unsplashAccessKey: e.target.value })} placeholder="Optional Unsplash Key" className="rounded-xl border border-[#D8C3AA] bg-[#FAF6F0] px-3 py-1.5 text-xs" />
+                </div>
+              </div>
             </div>
           )}
         </div>
 
-        {/* Active Script Recorder */}
-        <div className="mt-4 rounded-2xl border border-[#DFCBB3] bg-[#FAF4EA] p-4">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#9A5339]">
-            Record or Upload Authentic Human Hindi Voiceover
-          </p>
-          <p className="font-hindi mt-1.5 text-sm leading-relaxed text-[#2B211B]">
-            &ldquo;{activeScriptText}&rdquo;
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => void toggleRecord(activeSceneKey)}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-white ${
-                isRecording ? 'bg-[#A63A28]' : 'bg-[#C46D4E] hover:bg-[#AE5D40]'
-              }`}
-            >
-              {isRecording ? <Square className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-              <span>{isRecording ? 'Stop Recording' : 'Record Now'}</span>
-            </button>
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#D4BFA6] bg-white px-3.5 py-2 text-xs font-semibold text-[#4E3A2C] hover:bg-[#F3E9DA]">
-              <Upload className="h-3.5 w-3.5" />
-              <span>Upload MP3 / WAV</span>
-              <input
-                type="file"
-                accept="audio/*"
-                onChange={(e) => handleUploadFile(activeSceneKey, e)}
-                className="hidden"
-              />
-            </label>
-          </div>
-          {recordError && <p className="mt-2 text-xs text-[#A63A28]">{recordError}</p>}
-        </div>
-
-        {/* Per-Scene S3 Keys */}
-        <div className="mt-4 space-y-1.5">
-          {scenes.map((sc) => (
-            <div
-              key={sc.key}
-              className="flex items-center justify-between gap-2 rounded-xl border border-[#ECE0CF] bg-white px-3 py-2"
-            >
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-[#2B211B]">{sc.label}</p>
-                <p className="truncate text-[10px] text-[#7D6553]">
-                  S3 Key: <code>{sc.assetKey}</code>
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                {customAudioMap[sc.key] && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#E3EDE0] px-2 py-0.5 text-[10px] font-bold text-[#3C5F35]">
-                    <Check className="h-3 w-3" /> Attached
-                  </span>
-                )}
-                <label className="cursor-pointer rounded-lg border border-[#DFCBB3] bg-[#FAF4EA] px-2 py-1 text-[10.5px] font-semibold text-[#4E3A2C]">
-                  Upload
-                  <input
-                    type="file"
-                    accept="audio/*"
-                    onChange={(e) => handleUploadFile(sc.key, e)}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Quick Live Test Upload: Host Character Pose PNGs */}
-        {onUploadHostPose && (
-          <div className="mt-4 space-y-2 rounded-2xl border border-[#DFCBB3] bg-[#FAF4EA] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#9A5339]">
-                  Upload Host Poses (Live Browser Preview)
-                </p>
-                <p className="text-[10.5px] text-[#6B5443]">
-                  Pre-loaded from <code>public/host/*.png</code>. Drop transparent PNGs below to hot-swap any frame live.
-                </p>
-              </div>
-              <label className="cursor-pointer rounded-xl bg-[#C8552E] px-3 py-1.5 text-[10.5px] font-semibold text-white hover:bg-[#AE4725]">
-                Upload Multiple PNGs
-                <input
-                  type="file"
-                  accept="image/png,image/webp,image/jpeg"
-                  multiple
-                  className="hidden"
-                  onChange={(e) => {
-                    const files = Array.from(e.target.files || []);
-                    for (const file of files) {
-                      const name = file.name.toLowerCase();
-                      const url = URL.createObjectURL(file);
-                      if (name.includes('talk-open') || name.includes('talk_open')) onUploadHostPose('talkOpen', url);
-                      else if (name.includes('talk-closed') || name.includes('talk_closed')) onUploadHostPose('talkClosed', url);
-                      else if (name.includes('point-left') || name.includes('point_left') || name.includes('left')) onUploadHostPose('pointLeft', url);
-                      else if (name.includes('point-right') || name.includes('point_right') || name.includes('right')) onUploadHostPose('pointRight', url);
-                      else if (name.includes('cook') || name.includes('stir')) onUploadHostPose('cook', url);
-                      else onUploadHostPose('idle', url);
-                    }
-                  }}
-                />
-              </label>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-              {HOST_POSE_SLOTS.map((slot) => (
-                <label
-                  key={slot.key}
-                  className={`flex cursor-pointer items-center justify-between rounded-xl border px-2.5 py-1.5 text-[10.5px] transition ${
-                    customHostPoses[slot.key]
-                      ? 'border-[#C8552E] bg-[#FFFDF8]'
-                      : 'border-[#E6D6C2] bg-white/80 hover:border-[#C8552E]'
-                  }`}
-                >
-                  <span className="truncate font-semibold text-[#2B211B]">{slot.label}</span>
-                  <span className="ml-1 shrink-0 text-[9.5px] font-bold text-[#9A5339]">
-                    {customHostPoses[slot.key] ? 'Custom ✓' : 'Swap'}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/png,image/webp,image/jpeg"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) onUploadHostPose(slot.key, URL.createObjectURL(file));
-                    }}
-                  />
-                </label>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* AWS Service Endpoints for Kiro */}
-        <div className="mt-4 space-y-2 rounded-2xl border border-[#DFCBB3] bg-[#FAF4EA] p-4">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-[#2B211B]">
-            <Cloud className="h-4 w-4 text-[#C46D4E]" />
-            <span>AWS Endpoints (Kiro Integration) & Real-Photo API Keys</span>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <input
-              type="url"
-              value={awsConfig.recipeApiUrl}
-              onChange={(e) => onChangeAwsConfig({ ...awsConfig, recipeApiUrl: e.target.value })}
-              placeholder="Lambda Recipe API URL"
-              className="rounded-xl border border-[#D8C3AA] bg-white px-3 py-1.5 text-xs"
-            />
-            <input
-              type="url"
-              value={awsConfig.checkPanApiUrl}
-              onChange={(e) => onChangeAwsConfig({ ...awsConfig, checkPanApiUrl: e.target.value })}
-              placeholder="Check My Pan Lambda URL"
-              className="rounded-xl border border-[#D8C3AA] bg-white px-3 py-1.5 text-xs"
-            />
-            <input
-              type="url"
-              value={awsConfig.cloudFrontMediaUrl}
-              onChange={(e) =>
-                onChangeAwsConfig({ ...awsConfig, cloudFrontMediaUrl: e.target.value })
-              }
-              placeholder="CloudFront Real Photo Vault URL"
-              className="rounded-xl border border-[#D8C3AA] bg-white px-3 py-1.5 text-xs"
-            />
-            <input
-              type="url"
-              value={awsConfig.s3AudioBaseUrl}
-              onChange={(e) => onChangeAwsConfig({ ...awsConfig, s3AudioBaseUrl: e.target.value })}
-              placeholder="S3 / CloudFront Audio Base URL"
-              className="rounded-xl border border-[#D8C3AA] bg-white px-3 py-1.5 text-xs"
-            />
-            <input
-              type="password"
-              value={awsConfig.pexelsApiKey}
-              onChange={(e) => onChangeAwsConfig({ ...awsConfig, pexelsApiKey: e.target.value })}
-              placeholder="Optional Pexels API Key"
-              className="rounded-xl border border-[#D8C3AA] bg-white px-3 py-1.5 text-xs"
-            />
-            <input
-              type="password"
-              value={awsConfig.unsplashAccessKey}
-              onChange={(e) =>
-                onChangeAwsConfig({ ...awsConfig, unsplashAccessKey: e.target.value })
-              }
-              placeholder="Optional Unsplash Access Key"
-              className="rounded-xl border border-[#D8C3AA] bg-white px-3 py-1.5 text-xs"
-            />
-          </div>
-        </div>
-
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+        {/* Footer */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E6DDD2] bg-[#F4ECE2]/75 px-5 py-3">
           {onToggleSyncMonitor ? (
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#DFCBB3] bg-[#FAF4EA] px-3 py-1.5 text-xs font-semibold text-[#2B211B]">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-[11.5px] font-semibold text-[#201612]">
               <input
                 type="checkbox"
                 checked={showSyncMonitor}
                 onChange={onToggleSyncMonitor}
                 className="h-3.5 w-3.5 accent-[#264222]"
               />
-              <span>Show Live Sync Monitor (clock, host state, RMS)</span>
+              <span>Show Live Sync Monitor</span>
             </label>
           ) : (
             <span />
           )}
-          <div className="flex items-center gap-2">
-            {onUploadHostVideo && (
-              <label className="cursor-pointer rounded-xl border border-[#C65D3B] bg-[#F8EBE4] px-3 py-2 text-xs font-semibold text-[#9E462A] hover:bg-[#F2DDD1]">
-                Upload Host Video (.webm/.mp4)
-                <input
-                  type="file"
-                  accept="video/webm,video/mp4"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    const name = file.name.toLowerCase();
-                    const slot = name.includes('cook') ? 'cook' : name.includes('idle') ? 'idle' : 'talk';
-                    onUploadHostVideo(slot, URL.createObjectURL(file));
-                  }}
-                />
-              </label>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl bg-[#2B211B] px-5 py-2 text-xs font-semibold text-white hover:bg-[#41322A]"
-            >
-              Done
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl bg-[#264222] px-5 py-2 text-[12px] font-semibold text-white hover:bg-[#1C3119]"
+          >
+            Done
+          </button>
         </div>
       </div>
     </div>

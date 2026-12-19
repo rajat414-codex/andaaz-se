@@ -1,15 +1,23 @@
 /**
- * Broadcast-Clear Audio & Real-Time Lip-Sync Controller (`src/services/audioController.js`).
- * - Primary (.mp3 / S3 / Sarvam WAV): Web Audio API processing chain
- *   (90Hz high-pass filter → 2.95kHz vocal presence boost → soft DynamicsCompressor → AnalyserNode fftSize 256)
- *   driving tight 60fps 6-viseme lip-sync from real speech frequencies (300Hz–3kHz).
- * - Fallback (`speechSynthesis`): Natural female Indian Hindi voice scoring, rate 0.94 / pitch 1.02 / volume 1.0,
- *   clause splitting at sentence/comma boundaries with 150–230ms breathing pauses, `onboundary` word events +
- *   Hindi/Hinglish vowel/consonant viseme cadence, measurement-emphasis detection, and 9.5s Chrome keep-alive.
- * - Optional ultra-subtle muteable Web Audio kitchen UI chime for step completions & Check My Pan verdicts.
+ * Broadcast-Warm 3-Tier Natural Voice & Real-Time Lip-Sync Controller (`src/services/audioController.js`).
+ *
+ * Priority Chain:
+ *  - Tier 1 — Real Human / Studio `.mp3` Clips (IndexedDB user recording → custom URL →
+ *             `public/audio/<dishId>/scene-<index>.mp3` → S3/CloudFront base URL)
+ *  - Tier 2 — Cloud Neural TTS Backend Proxy (AWS Polly Neural `Kajal`, Sarvam AI, or ElevenLabs;
+ *             no secret keys in frontend! Blobs cached in IndexedDB for free instant replays)
+ *  - Tier 3 — Upgraded Browser `speechSynthesis` (last-resort offline fallback only, fed through
+ *             `normalizeSpokenScript()` with warm pacing & 220–300ms breathing pauses)
+ *
+ * Broadcast-Warm Web Audio Mastering Chain (Tier 1 & Tier 2):
+ *   85Hz high-pass → 220Hz warmth low-shelf (+1.8dB) → 2.8kHz presence (+2.0dB) →
+ *   DynamicsCompressor → GainNode (40ms fade-in / 60ms fade-out) → AnalyserNode (fftSize 256).
  */
+import { normalizeSpokenScript } from '../utils/spokenScript';
+import { getVoiceClip, saveVoiceClip } from '../utils/voiceStorage';
 
 const delay = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+const cloudBlobUrlCache = new Map();
 
 const MEASUREMENT_TOKEN_RE =
   /(\d|ml|litre|liter|gram|grams|kg|चम्मच|बड़े|छोटे|चुटकी|कटोरी|कप|गिलास|बोतल|chamach|katori|cup|glass|bottle|pinch|tsp|tbsp)/i;
@@ -147,6 +155,7 @@ class AndaazAudioController {
     this.audioEl = null;
     this.audioCtx = null;
     this.analyser = null;
+    this.gainNode = null;
     this.rafId = null;
     this.keepAliveId = null;
     this.cachedVoices = [];
@@ -356,6 +365,17 @@ class AndaazAudioController {
     this.elapsedBeforePauseMs = 0;
     this.clauseProgressFloor = 0;
     this.timelineStart = 0;
+    if (this.gainNode && this.audioCtx) {
+      try {
+        const now = this.audioCtx.currentTime;
+        this.gainNode.gain.cancelScheduledValues(now);
+        this.gainNode.gain.setValueAtTime(this.gainNode.gain.value || 1, now);
+        this.gainNode.gain.linearRampToValueAtTime(0.0001, now + 0.055);
+      } catch {
+        // Ignore fade-out quirks
+      }
+      this.gainNode = null;
+    }
     if (this.audioEl) {
       this.audioEl.pause();
       try {
@@ -591,15 +611,18 @@ class AndaazAudioController {
   }
 
   /**
-   * Routes HTML5 <audio> through a clean broadcast vocal chain:
-   * 90Hz high-pass → 2.95kHz presence boost → DynamicsCompressor → AnalyserNode (fftSize 256).
+   * Routes Tier 1 / Tier 2 audio through the Broadcast-Warm Web Audio mastering chain:
+   * 85Hz high-pass → 220Hz warmth shelf (+1.8dB) → 2.8kHz presence (+2.0dB) →
+   * DynamicsCompressor → GainNode (40ms fade-in / 60ms fade-out) → AnalyserNode (fftSize 256).
    */
-  async playAudioElement(url, activeSession, callbacks, label) {
+  async playAudioElement(url, activeSession, callbacks, label, tier = 'Real Recording') {
     if (this.sessionId !== activeSession) return false;
 
     const tryPlay = async (withCors) => {
       const audio = new Audio();
-      if (withCors) audio.crossOrigin = 'anonymous';
+      if (withCors && !url.startsWith('blob:') && !url.startsWith('data:')) {
+        audio.crossOrigin = 'anonymous';
+      }
       audio.src = url;
       audio.muted = this.muted;
       audio.playbackRate = this.playbackSpeed || 1;
@@ -608,6 +631,7 @@ class AndaazAudioController {
       this.usingAudioEl = true;
       this.usingSpeech = false;
       this.analyser = null;
+      this.gainNode = null;
 
       if (withCors) {
         const ctx = this.ensureAudioContext();
@@ -615,20 +639,26 @@ class AndaazAudioController {
           try {
             const src = ctx.createMediaElementSource(audio);
 
-            // 1. Cut low-end rumble / muddiness (~90Hz)
+            // 1. High-pass filter (~85Hz) clears low rumble / muddiness
             const highPass = ctx.createBiquadFilter();
             highPass.type = 'highpass';
-            highPass.frequency.value = 90;
+            highPass.frequency.value = 85;
             highPass.Q.value = 0.7;
 
-            // 2. Gentle vocal presence clarity boost (~2.95kHz)
+            // 2. Subtle warmth low-shelf (~220Hz, +1.8dB) for full friendly creator tone
+            const warmth = ctx.createBiquadFilter();
+            warmth.type = 'lowshelf';
+            warmth.frequency.value = 220;
+            warmth.gain.value = 1.8;
+
+            // 3. Soft vocal presence lift (~2.8kHz, +2.0dB)
             const presence = ctx.createBiquadFilter();
             presence.type = 'peaking';
-            presence.frequency.value = 2950;
-            presence.Q.value = 1.1;
-            presence.gain.value = 3.2;
+            presence.frequency.value = 2800;
+            presence.Q.value = 1.0;
+            presence.gain.value = 2.0;
 
-            // 3. Soft DynamicsCompressor for smooth even loudness
+            // 4. Gentle DynamicsCompressor for even volume across steps
             const comp = ctx.createDynamicsCompressor();
             comp.threshold.value = -18;
             comp.knee.value = 18;
@@ -636,19 +666,28 @@ class AndaazAudioController {
             comp.attack.value = 0.008;
             comp.release.value = 0.14;
 
-            // 4. AnalyserNode for crisp 60fps speech-band lip-sync
+            // 5. GainNode for click-free 40ms fade-in & 60ms fade-out
+            const gain = ctx.createGain();
+            gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+            gain.gain.linearRampToValueAtTime(1.0, ctx.currentTime + 0.04);
+            this.gainNode = gain;
+
+            // 6. AnalyserNode for tight 60fps speech-band lip-sync
             const analyser = ctx.createAnalyser();
             analyser.fftSize = 256;
             analyser.smoothingTimeConstant = 0.45;
 
             src.connect(highPass);
-            highPass.connect(presence);
+            highPass.connect(warmth);
+            warmth.connect(presence);
             presence.connect(comp);
-            comp.connect(analyser);
+            comp.connect(gain);
+            gain.connect(analyser);
             analyser.connect(ctx.destination);
             this.analyser = analyser;
           } catch {
             this.analyser = null;
+            this.gainNode = null;
           }
         }
       }
@@ -666,6 +705,7 @@ class AndaazAudioController {
 
       await audio.play();
       if (this.sessionId !== activeSession) return false;
+      callbacks.onVoiceTier?.(tier);
       callbacks.onVoiceLabel?.(label);
       callbacks.onBlocked?.(false);
       callbacks.onStart?.();
@@ -676,13 +716,13 @@ class AndaazAudioController {
     try {
       return await tryPlay(true);
     } catch {
-      // Safe fallback without anonymous CORS header if a third-party bucket blocks CORS
       try {
         if (this.sessionId !== activeSession) return false;
         return await tryPlay(false);
       } catch {
         this.usingAudioEl = false;
         this.analyser = null;
+        this.gainNode = null;
         callbacks.onBlocked?.(true);
         return false;
       }
@@ -690,13 +730,20 @@ class AndaazAudioController {
   }
 
   async playScene({
-    audioUrl,
-    textDevanagari,
-    textHinglish,
+    sceneKey = '',
+    dishId = '',
+    sceneIndex = 0,
+    sceneKind = 'step',
+    audioUrl = '',
+    textDevanagari = '',
+    textHinglish = '',
     fallbackDurationMs = 8000,
     preferredVoiceURI,
-    speechRate = 0.94,
+    voiceStyle = 'warm_creator',
+    speechRate,
     strictHumanOnly = false,
+    cloudTtsProxyUrl = '',
+    cloudTtsProvider = 'polly_kajal',
     sarvamApiKey = '',
     sarvamSpeaker = 'anushka',
     onStart,
@@ -705,6 +752,7 @@ class AndaazAudioController {
     onViseme,
     onEmphasis,
     onVoiceLabel,
+    onVoiceTier,
     onBlocked,
     onEnd,
   }) {
@@ -717,22 +765,148 @@ class AndaazAudioController {
       onViseme,
       onEmphasis,
       onVoiceLabel,
+      onVoiceTier,
       onBlocked,
       onEnd,
     };
 
-    // 1. Primary Mode: Real human .mp3 / .wav via broadcast Web Audio chain
-    if (audioUrl) {
-      const played = await this.playAudioElement(
-        audioUrl,
-        activeSession,
-        callbacks,
-        'Human Hindi Recording · Broadcast EQ'
-      );
-      if (played) return;
+    const spokenHi = normalizeSpokenScript(textDevanagari, {
+      isHindi: true,
+      voiceStyle,
+      sceneKind,
+    });
+    const spokenEn = normalizeSpokenScript(textHinglish || textDevanagari, {
+      isHindi: false,
+      voiceStyle,
+      sceneKind,
+    });
+
+    // TIER 1A: User-recorded/uploaded clip persisted locally in IndexedDB
+    if (sceneKey) {
+      const saved = await getVoiceClip(sceneKey);
+      if (this.sessionId !== activeSession) return;
+      if (saved?.blob && saved.source === 'user_recording') {
+        const blobUrl = URL.createObjectURL(saved.blob);
+        const played = await this.playAudioElement(
+          blobUrl,
+          activeSession,
+          callbacks,
+          'My Recorded Voice · Warm EQ',
+          'Real Recording'
+        );
+        if (played) return;
+      }
     }
 
-    // 2. Optional Sarvam AI Bulbul v2 (native Indian Hindi female WAV through broadcast chain)
+    // TIER 1B: Explicit custom URL (S3 / CloudFront / static public/audio/<dishId>/scene-<index>.mp3)
+    const candidateUrls = [];
+    if (audioUrl) candidateUrls.push(audioUrl);
+    if (dishId && Number.isFinite(sceneIndex)) {
+      candidateUrls.push(`/audio/${dishId}/scene-${sceneIndex}.mp3`);
+    }
+    for (const candidate of candidateUrls) {
+      try {
+        if (candidate.startsWith('blob:') || candidate.startsWith('data:')) {
+          const ok = await this.playAudioElement(
+            candidate,
+            activeSession,
+            callbacks,
+            'Human Studio Recording · Warm EQ',
+            'Real Recording'
+          );
+          if (ok) return;
+          continue;
+        }
+        const head = await fetch(candidate, { method: 'HEAD' });
+        const ct = head.headers.get('content-type') || '';
+        if (head.ok && (ct.startsWith('audio/') || ct.includes('octet-stream'))) {
+          const ok = await this.playAudioElement(
+            candidate,
+            activeSession,
+            callbacks,
+            'Studio MP3 · Warm EQ',
+            'Real Recording'
+          );
+          if (ok) return;
+        }
+      } catch {
+        // Proceed to next Tier 1 candidate / Tier 2
+      }
+    }
+
+    // TIER 2A: Cached Cloud Neural TTS blob (memory or IndexedDB — zero repeat latency/cost!)
+    const cloudCacheKey = `cloud:${cloudTtsProvider}:${voiceStyle}:${sceneKey || spokenHi.text.slice(0, 64)}`;
+    if (cloudBlobUrlCache.has(cloudCacheKey)) {
+      const ok = await this.playAudioElement(
+        cloudBlobUrlCache.get(cloudCacheKey),
+        activeSession,
+        callbacks,
+        `Cloud Neural (${cloudTtsProvider}) · Cached`,
+        'Cloud Neural'
+      );
+      if (ok) return;
+    } else if (cloudTtsProxyUrl && cloudTtsProxyUrl.trim()) {
+      const cached = await getVoiceClip(cloudCacheKey);
+      if (cached?.blob) {
+        const u = URL.createObjectURL(cached.blob);
+        cloudBlobUrlCache.set(cloudCacheKey, u);
+        const ok = await this.playAudioElement(
+          u,
+          activeSession,
+          callbacks,
+          `Cloud Neural (${cloudTtsProvider}) · Cached`,
+          'Cloud Neural'
+        );
+        if (ok) return;
+      }
+      // Call backend proxy (AWS Polly Kajal / Sarvam / ElevenLabs — ZERO secrets in frontend!)
+      try {
+        const res = await fetch(cloudTtsProxyUrl.trim(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            provider: cloudTtsProvider,
+            text: spokenHi.text,
+            language: 'hi-IN',
+            voiceStyle,
+            rate: spokenHi.rate,
+          }),
+        });
+        if (res.ok && this.sessionId === activeSession) {
+          const ct = res.headers.get('content-type') || '';
+          let audioBlob = null;
+          if (ct.startsWith('audio/')) {
+            audioBlob = await res.blob();
+          } else {
+            const json = await res.json();
+            const b64 = json?.audioBase64 || json?.audios?.[0];
+            if (b64) {
+              const bin = atob(b64);
+              const bytes = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+              audioBlob = new Blob([bytes], { type: json?.mimeType || 'audio/mpeg' });
+            }
+          }
+          if (audioBlob) {
+            await saveVoiceClip(cloudCacheKey, audioBlob, { source: 'cloud_neural' });
+            const url = URL.createObjectURL(audioBlob);
+            cloudBlobUrlCache.set(cloudCacheKey, url);
+            const ok = await this.playAudioElement(
+              url,
+              activeSession,
+              callbacks,
+              `Cloud Neural (${cloudTtsProvider}) · Warm EQ`,
+              'Cloud Neural'
+            );
+            if (ok) return;
+          }
+        }
+      } catch {
+        // Fall through smoothly to Tier 3 offline browser fallback
+      }
+    }
+
+    // TIER 2B: Optional legacy Sarvam direct key (if user manually pasted one)
     if (sarvamApiKey && sarvamApiKey.trim()) {
       try {
         const res = await fetch('https://api.sarvam.ai/text-to-speech', {
@@ -742,11 +916,11 @@ class AndaazAudioController {
             'api-subscription-key': sarvamApiKey.trim(),
           },
           body: JSON.stringify({
-            inputs: [textDevanagari],
+            inputs: [spokenHi.text],
             target_language_code: 'hi-IN',
             speaker: sarvamSpeaker,
-            pitch: 0.02,
-            pace: speechRate,
+            pitch: 0.03,
+            pace: speechRate || spokenHi.rate,
             loudness: 1.12,
             speech_sample_rate: 22050,
             enable_preprocessing: true,
@@ -760,19 +934,21 @@ class AndaazAudioController {
               `data:audio/wav;base64,${data.audios[0]}`,
               activeSession,
               callbacks,
-              `Sarvam AI · ${sarvamSpeaker}`
+              `Sarvam AI · ${sarvamSpeaker}`,
+              'Cloud Neural'
             );
             if (ok) return;
           }
         }
       } catch {
-        // Fall through cleanly to tuned browser Hindi voice queue
+        // Fall through cleanly to Tier 3
       }
     }
 
     if (strictHumanOnly) {
       this.usingAudioEl = false;
       this.usingSpeech = false;
+      onVoiceTier?.('Real Recording');
       onVoiceLabel?.('Human Track Ready (Drop MP3 / S3)');
       onBlocked?.(false);
       onStart?.();
@@ -780,7 +956,7 @@ class AndaazAudioController {
       return;
     }
 
-    // 3. Smart Fallback Mode: speechSynthesis — avoid unnecessary delay to keep user gesture alive!
+    // TIER 3: Upgraded Offline Browser `speechSynthesis` (last-resort fallback using spoken normalizer!)
     const wasBusy =
       typeof window !== 'undefined' &&
       'speechSynthesis' in window &&
@@ -801,21 +977,18 @@ class AndaazAudioController {
       null;
 
     if (typeof window !== 'undefined' && 'speechSynthesis' in window && chosen) {
-      const sanitizeForTts = (txt) =>
-        String(txt || '')
-          .replace(/[—–•·]+/g, ', ')
-          .replace(/\s+/g, ' ')
-          .trim();
-
       const isHindi = chosen.lang.toLowerCase().startsWith('hi');
-      const script = sanitizeForTts(isHindi ? textDevanagari : textHinglish || textDevanagari);
-      const clauses = splitIntoNaturalClauses(script);
-      const totalChars = Math.max(1, script.length);
+      const normalized = isHindi ? spokenHi : spokenEn;
+      const clauses = normalized.clauses.length ? normalized.clauses : splitIntoNaturalClauses(normalized.text);
+      const totalChars = Math.max(1, normalized.text.length);
+      const targetRate = normalized.rate;
+      const targetPitch = normalized.pitch;
 
       this.usingAudioEl = false;
       this.usingSpeech = true;
       this.speechPauseGap = false;
       this.inSpeechSilence = false;
+      onVoiceTier?.('Browser Fallback');
       onVoiceLabel?.(`${chosen.name} (${chosen.lang})`);
       onBlocked?.(false);
       onStart?.();
@@ -859,8 +1032,8 @@ class AndaazAudioController {
             const utter = new SpeechSynthesisUtterance(utterText);
             utter.voice = voiceObj;
             utter.lang = useHi ? 'hi-IN' : voiceObj.lang || 'en-IN';
-            utter.rate = Math.max(0.68, Math.min(1.55, (speechRate || 0.94) * (this.playbackSpeed || 1)));
-            utter.pitch = 1.02;
+            utter.rate = Math.max(0.76, Math.min(1.45, targetRate * (this.playbackSpeed || 1)));
+            utter.pitch = targetPitch;
             utter.volume = 1.0;
 
             if (words[0]) primeWord(words[0], 300);
@@ -998,6 +1171,16 @@ class AndaazAudioController {
     this.currentAmplitude = 0;
     this.currentEmphasize = false;
     if (this.usingAudioEl && this.audioEl) {
+      if (this.gainNode && this.audioCtx) {
+        try {
+          const now = this.audioCtx.currentTime;
+          this.gainNode.gain.cancelScheduledValues(now);
+          this.gainNode.gain.setValueAtTime(this.gainNode.gain.value || 1, now);
+          this.gainNode.gain.linearRampToValueAtTime(0.0001, now + 0.055);
+        } catch {
+          // Ignore fade error
+        }
+      }
       this.audioEl.pause();
     }
     if (this.usingSpeech && typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -1009,6 +1192,16 @@ class AndaazAudioController {
     const activeSession = this.sessionId;
     this.inSpeechSilence = false;
     if (this.usingAudioEl && this.audioEl) {
+      if (this.gainNode && this.audioCtx) {
+        try {
+          const now = this.audioCtx.currentTime;
+          this.gainNode.gain.cancelScheduledValues(now);
+          this.gainNode.gain.setValueAtTime(0.0001, now);
+          this.gainNode.gain.linearRampToValueAtTime(1.0, now + 0.04);
+        } catch {
+          // Ignore fade error
+        }
+      }
       void this.audioEl.play();
       this.startWavePulse(activeSession, this.timelineDuration, callbacks, true);
       return true;
