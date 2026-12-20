@@ -8,28 +8,40 @@
   --color-cream: #faf6f0;
   --color-linen: #f4ece2;
   --color-ivory: #fdfbf8;
-  --color-hairline: #e6ddd2;
+  --color-hairline: #e8e0d6;
   --color-forest: #264222;
-  --color-forest-dark: #1c3119;
+  --color-forest-dark: #1d331a;
   --color-terracotta: #c65d3b;
   --color-terracotta-soft: #f8ebe4;
   --color-terracotta-border: #dfb6a5;
   --color-saffron: #e3a02e;
-  --color-espresso: #2a1b15;
-  --color-ink: #201612;
-  --color-body: #5f534c;
+  --color-espresso: #231914;
+  --color-espresso-deep: #2a1b15;
+  --color-ink: #1f1612;
+  --color-body: #5d5149;
+  --color-muted: #8a7e75;
 }
 
 @layer base {
   html {
     scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   body {
     font-family: var(--font-sans);
     background-color: #faf6f0;
-    color: #201612;
+    color: #1f1612;
     overflow-x: hidden;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  a:focus-visible {
+    outline: 2px solid rgba(38, 66, 34, 0.42);
+    outline-offset: 2px;
   }
 }
 
@@ -41,13 +53,49 @@
   font-family: var(--font-devanagari);
 }
 
-/* Crisp warm editorial shadows — zero neon/glow */
+/* Strictly two elevation levels: flat hairline OR soft diffuse stage/drawer shadow */
 .shadow-heirloom {
-  box-shadow: 0 2px 14px -4px rgba(42, 27, 21, 0.06), 0 1px 3px rgba(42, 27, 21, 0.04);
+  box-shadow: none;
+}
+
+.shadow-stage {
+  box-shadow: 0 18px 50px -20px rgba(32, 20, 14, 0.22);
 }
 
 .shadow-heirloom-hover {
-  box-shadow: 0 12px 30px -10px rgba(42, 27, 21, 0.11), 0 2px 6px rgba(42, 27, 21, 0.04);
+  box-shadow: 0 18px 50px -20px rgba(32, 20, 14, 0.22);
+}
+
+/* Crisp SaaS Skeleton Shimmer */
+@keyframes andaazShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton-dark {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 248, 238, 0.08) 25%,
+    rgba(255, 248, 238, 0.16) 50%,
+    rgba(255, 248, 238, 0.08) 75%
+  );
+  background-size: 200% 100%;
+  animation: andaazShimmer 1.45s ease-in-out infinite;
+}
+
+.skeleton-light {
+  background: linear-gradient(
+    90deg,
+    #f1eae0 25%,
+    #f9f5ef 50%,
+    #f1eae0 75%
+  );
+  background-size: 200% 100%;
+  animation: andaazShimmer 1.45s ease-in-out infinite;
 }
 
 /* Soft custom scrollbar */

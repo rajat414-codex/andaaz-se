@@ -12,7 +12,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { EASE_EDITORIAL, SPRING_FLUID, SPRING_SNAP } from '../../styles/motionTokens';
+import { DRAWER_SPRING, EASE_EDITORIAL, SPRING_SNAP } from '../../styles/motionTokens';
 import { audioController } from '../../services/audioController';
 import {
   AwsConfigState,
@@ -107,11 +107,16 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
     void listSavedVoiceMeta().then((meta) => {
       if (active) setSavedMeta(meta as Record<string, { source: string; fileName: string }>);
     });
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
     return () => {
       active = false;
+      window.removeEventListener('keydown', onKey);
       if (timerRef.current) window.clearInterval(timerRef.current);
     };
-  }, [isOpen, recipe.id]);
+  }, [isOpen, onClose, recipe.id]);
 
   const scenes: {
     index: number;
@@ -284,89 +289,92 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+        transition={{ duration: 0.2, ease: EASE_EDITORIAL }}
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
         }}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-[#1D120D]/62 p-3 backdrop-blur-sm sm:p-5"
+        className="fixed inset-0 z-50 flex justify-end bg-[#1F1612]/38 backdrop-blur-[2px]"
       >
-        <motion.div
-          initial={{ opacity: 0, y: 20, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 14, scale: 0.97 }}
-          transition={SPRING_FLUID}
-          className="flex max-h-[90vh] w-full max-w-[740px] flex-col overflow-hidden rounded-3xl border border-[#DFCBB3] bg-[#FAF6F0] text-[#201612] shadow-2xl"
+        <motion.aside
+          role="dialog"
+          aria-modal="true"
+          aria-label="Settings, Voice Studio & AWS"
+          initial={{ x: '100%' }}
+          animate={{ x: 0 }}
+          exit={{ x: '100%' }}
+          transition={DRAWER_SPRING}
+          className="shadow-stage flex h-full w-full max-w-[400px] flex-col border-l border-[#E8E0D6] bg-white text-[#1F1612]"
         >
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-[#E6DDD2] bg-[#FDFBF8] px-5 py-4">
-          <div>
-            <p className="text-[10.5px] font-bold tracking-[0.14em] text-[#C65D3B] uppercase">
-              3-Tier Natural Voice Studio &amp; AWS
+        <div className="flex items-start justify-between gap-3 border-b border-[#E8E0D6] px-5 py-4">
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold tracking-[0.08em] text-[#8A7E75] uppercase">
+              Settings &amp; Audio
             </p>
-            <div className="mt-1 flex flex-wrap items-center gap-2">
-              <h2 className="font-editorial text-[21px] font-semibold text-[#201612]">
-                {recipe.name} — Voice &amp; Cloud
+            <div className="mt-0.5 flex flex-wrap items-center gap-2">
+              <h2 className="truncate text-[16px] font-semibold text-[#1F1612]">
+                {recipe.name}
               </h2>
-              <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${tierBadgeClass}`}>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${tierBadgeClass}`}>
                 {voiceTierLabel}
               </span>
             </div>
-            <p className="mt-0.5 text-[11.5px] text-[#6B5A4E]">
-              Active: <strong>{activeVoiceName}</strong>
-            </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full p-1.5 text-[#5F534C] hover:bg-[#F4ECE2]"
+            aria-label="Close settings drawer"
+            className="rounded-lg p-1.5 text-[#5D5149] transition-colors hover:bg-[#F4ECE2] hover:text-[#1F1612]"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* LIVE VOICE DIAGNOSTICS BAR (Always Visible) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6DDD2] bg-[#FAF6F0] px-5 py-2.5 text-[11px]">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full border border-[#E6DDD2] bg-[#FDFBF8] px-2.5 py-0.5 font-semibold text-[#201612]">
-              Engine: <strong className="text-[#C65D3B]">{voiceEngine}</strong>
+        <div className="flex flex-col gap-2 border-b border-[#E8E0D6] bg-[#FAF6F0] px-5 py-3 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="rounded-md border border-[#E8E0D6] bg-white px-2 py-0.5 font-medium text-[#1F1612]">
+              Engine: <strong className="font-semibold text-[#C65D3B]">{voiceEngine}</strong>
             </span>
-            <span className={`rounded-full px-2.5 py-0.5 font-bold ${statusBadgeClass}`}>
-              Status: {voiceStatus}{voiceError ? ` (${voiceError})` : ''}
-            </span>
-            <span className="max-w-[230px] truncate text-[#5F534C]" title={activeVoiceName}>
-              Voice: <strong>{activeVoiceName}</strong>
+            <span className={`rounded-md px-2 py-0.5 font-semibold ${statusBadgeClass}`}>
+              {voiceStatus}{voiceError ? ` (${voiceError})` : ''}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={onTestGreeting}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#C65D3B] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#AE4B2C]"
-          >
-            <Volume2 className="h-3.5 w-3.5" />
-            <span>Test Voice</span>
-          </button>
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate text-[#5D5149]" title={activeVoiceName}>
+              Voice: <strong className="font-medium text-[#1F1612]">{activeVoiceName}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={onTestGreeting}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#264222] px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-[#1D331A]"
+            >
+              <Volume2 className="h-3 w-3" />
+              <span>Test Voice</span>
+            </button>
+          </div>
         </div>
 
-        {/* Tabs + Voice Style Toggle */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6DDD2] bg-[#F4ECE2]/70 px-5 py-2.5">
-          <div className="relative inline-flex rounded-xl border border-[#E6DDD2] bg-[#FDFBF8] p-0.5">
+        {/* Segmented Tabs + Voice Style Toggle */}
+        <div className="flex items-center justify-between gap-2 border-b border-[#E8E0D6] px-5 py-2.5">
+          <div className="relative inline-flex rounded-lg border border-[#E8E0D6] bg-[#FAF6F0] p-0.5">
             {[
               { id: 'studio', label: 'Voice Studio' },
-              { id: 'cloud', label: 'Cloud, Host & AWS' },
+              { id: 'cloud', label: 'Host & AWS' },
             ].map((t) => (
               <button
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id as 'studio' | 'cloud')}
-                className={`relative z-10 rounded-lg px-3.5 py-1.5 text-[12px] font-semibold transition-colors ${
-                  tab === t.id ? 'text-white' : 'text-[#5F534C] hover:text-[#201612]'
+                className={`relative z-10 rounded-md px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                  tab === t.id ? 'text-white' : 'text-[#5D5149] hover:text-[#1F1612]'
                 }`}
               >
                 {tab === t.id && (
                   <motion.span
                     layoutId="voice-modal-tab-pill"
                     transition={SPRING_SNAP}
-                    className="absolute inset-0 -z-10 rounded-lg bg-[#264222]"
+                    className="absolute inset-0 -z-10 rounded-md bg-[#264222]"
                   />
                 )}
                 {t.label}
@@ -374,26 +382,26 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
             ))}
           </div>
 
-          <div className="relative inline-flex items-center gap-1 rounded-xl border border-[#E6DDD2] bg-[#FDFBF8] p-0.5 text-[11px] font-semibold">
+          <div className="relative inline-flex rounded-lg border border-[#E8E0D6] bg-[#FAF6F0] p-0.5 text-[11px] font-medium">
             {([
-              { id: 'warm_creator', label: 'Warm & Calm' },
-              { id: 'crisp_quick', label: 'Crisp & Quick' },
+              { id: 'warm_creator', label: 'Warm' },
+              { id: 'crisp_quick', label: 'Crisp' },
             ] as const).map((s) => (
               <button
                 key={s.id}
                 type="button"
                 onClick={() => onChangeAwsConfig({ ...awsConfig, voiceStyle: s.id })}
-                className={`relative z-10 rounded-lg px-2.5 py-1 transition-colors ${
+                className={`relative z-10 rounded-md px-2 py-1 transition-colors ${
                   voiceStyle === s.id
-                    ? 'text-white'
-                    : 'text-[#5F534C] hover:text-[#201612]'
+                    ? 'text-[#1F1612]'
+                    : 'text-[#8A7E75] hover:text-[#1F1612]'
                 }`}
               >
                 {voiceStyle === s.id && (
                   <motion.span
                     layoutId="voice-style-pill"
                     transition={SPRING_SNAP}
-                    className="absolute inset-0 -z-10 rounded-lg bg-[#C65D3B]"
+                    className="absolute inset-0 -z-10 rounded-md border border-[#E8E0D6] bg-white"
                   />
                 )}
                 {s.label}
@@ -548,7 +556,7 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
                 <p className="text-[11px] font-bold tracking-[0.12em] text-[#C65D3B] uppercase">
                   Tier 2 · Cloud Neural TTS Backend Proxy (No Secrets in Frontend)
                 </p>
-                <div className="grid gap-2 sm:grid-cols-[1fr_200px]">
+                <div className="grid grid-cols-1 gap-2">
                   <input
                     type="url"
                     value={awsConfig.cloudTtsProxyUrl || ''}
@@ -655,7 +663,7 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
                       </label>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                  <div className="grid grid-cols-2 gap-1.5">
                     {HOST_POSE_SLOTS.map((slot) => (
                       <label
                         key={slot.key}
@@ -690,7 +698,7 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
                   <Cloud className="h-4 w-4 text-[#C65D3B]" />
                   <span>AWS Endpoints (Kiro) &amp; Real-Photo Keys</span>
                 </div>
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2">
                   <input type="url" value={awsConfig.recipeApiUrl} onChange={(e) => onChangeAwsConfig({ ...awsConfig, recipeApiUrl: e.target.value })} placeholder="Lambda Recipe API URL" className="rounded-xl border border-[#D8C3AA] bg-[#FAF6F0] px-3 py-1.5 text-xs" />
                   <input type="url" value={awsConfig.checkPanApiUrl} onChange={(e) => onChangeAwsConfig({ ...awsConfig, checkPanApiUrl: e.target.value })} placeholder="Check My Pan Lambda URL" className="rounded-xl border border-[#D8C3AA] bg-[#FAF6F0] px-3 py-1.5 text-xs" />
                   <input type="url" value={awsConfig.cloudFrontMediaUrl} onChange={(e) => onChangeAwsConfig({ ...awsConfig, cloudFrontMediaUrl: e.target.value })} placeholder="CloudFront Media Vault URL" className="rounded-xl border border-[#D8C3AA] bg-[#FAF6F0] px-3 py-1.5 text-xs" />
@@ -704,16 +712,16 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E6DDD2] bg-[#F4ECE2]/75 px-5 py-3">
+        <div className="flex items-center justify-between gap-2 border-t border-[#E8E0D6] bg-[#FAF6F0] px-5 py-3">
           {onToggleSyncMonitor ? (
-            <label className="inline-flex cursor-pointer items-center gap-2 text-[11.5px] font-semibold text-[#201612]">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-[12px] font-medium text-[#1F1612]">
               <input
                 type="checkbox"
                 checked={showSyncMonitor}
                 onChange={onToggleSyncMonitor}
                 className="h-3.5 w-3.5 accent-[#264222]"
               />
-              <span>Show Live Sync Monitor</span>
+              <span>Live Sync Monitor</span>
             </label>
           ) : (
             <span />
@@ -721,12 +729,12 @@ export const AudioAssetsModal: React.FC<AudioAssetsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl bg-[#264222] px-5 py-2 text-[12px] font-semibold text-white hover:bg-[#1C3119]"
+            className="rounded-lg bg-[#264222] px-4 py-1.5 text-[12.5px] font-medium text-white transition-colors hover:bg-[#1D331A]"
           >
             Done
           </button>
         </div>
-        </motion.div>
+        </motion.aside>
       </motion.div>
       )}
     </AnimatePresence>

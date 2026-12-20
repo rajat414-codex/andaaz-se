@@ -2,48 +2,42 @@ import React from 'react';
 
 interface BrandMarkProps {
   inverted?: boolean;
-  showHindi?: boolean;
+  compact?: boolean;
   onClick?: () => void;
 }
 
 export const BrandMark: React.FC<BrandMarkProps> = ({
   inverted = false,
-  showHindi = true,
+  compact = true,
   onClick,
 }) => {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex flex-col items-start text-left focus:outline-none"
+      className="group inline-flex shrink-0 items-baseline gap-1 rounded-md text-left whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#264222]/35"
       aria-label="AndaaZ Se Home"
     >
-      <span className="flex items-baseline gap-1.5 leading-none">
-        <span
-          className={`font-editorial text-[22px] font-semibold tracking-[-0.02em] ${
-            inverted ? 'text-[#FAF6F0]' : 'text-[#201612]'
-          }`}
-        >
-          AndaaZ Se
-        </span>
-        <span className="mb-1 inline-block h-1.5 w-1.5 rounded-full bg-[#C65D3B]" />
-        {showHindi && (
-          <span
-            className={`font-hindi text-[12px] font-semibold ${
-              inverted ? 'text-[#DFB6A5]' : 'text-[#C65D3B]'
-            }`}
-          >
-            अंदाज़ से
-          </span>
-        )}
-      </span>
       <span
-        className={`mt-0.5 text-[10.5px] italic tracking-[0.01em] ${
-          inverted ? 'text-[#D5C8BC]' : 'text-[#75655C]'
+        className={`font-editorial text-[20px] font-semibold tracking-[-0.025em] leading-none transition-opacity group-hover:opacity-80 ${
+          inverted ? 'text-[#FAF6F0]' : 'text-[#1F1612]'
         }`}
       >
-        Exact Measurements. Zero Guesswork.
+        AndaaZ Se
       </span>
+      <span
+        className="mb-[2px] inline-block h-1.5 w-1.5 rounded-full bg-[#C65D3B]"
+        aria-hidden="true"
+      />
+      {!compact && (
+        <span
+          className={`ml-1.5 text-[12px] font-medium ${
+            inverted ? 'text-[#D5C8BC]' : 'text-[#8A7E75]'
+          }`}
+        >
+          Exact metric + ghar ka naap
+        </span>
+      )}
     </button>
   );
 };
