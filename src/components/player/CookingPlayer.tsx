@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   Camera,
   Check,
   ChevronLeft,
@@ -7,7 +8,6 @@ import {
   Clock,
   Copy,
   CornerDownLeft,
-  ExternalLink,
   Flame,
   Lightbulb,
   List,
@@ -26,7 +26,6 @@ import {
   Volume2,
   VolumeX,
   X,
-  Youtube,
 } from 'lucide-react';
 import {
   AwsConfigState,
@@ -193,7 +192,8 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
   const [autoAdvance, setAutoAdvance] = useState(true);
   const [pace] = useState<PaceMode>('normal');
   const [subtitleMode, setSubtitleMode] = useState<'both' | 'hi' | 'en'>('both');
-  const [playerMode, setPlayerMode] = useState<'guided' | 'youtube'>('guided');
+  const [playerMode, setPlayerMode] = useState<'guided' | 'guide'>('guided');
+  const [guideLang, setGuideLang] = useState<'both' | 'hinglish' | 'hi'>('both');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isCheckPanOpen, setIsCheckPanOpen] = useState(false);
@@ -481,7 +481,7 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
   );
 
   const handleTogglePlayPause = useCallback(() => {
-    if (playerMode === 'youtube') {
+    if (playerMode === 'guide') {
       setPlayerMode('guided');
       setIsPlaying(true);
       lastDispatchedCueKeyRef.current = '';
@@ -699,11 +699,15 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
       ? 'bg-[#E3A02E]'
       : 'bg-[#C2B6AC]';
 
-  const ytQuery = encodeURIComponent(`${recipe.name} recipe hindi`);
-  const ytSearchUrl = `https://www.youtube.com/results?search_query=${ytQuery}`;
-  const ytEmbedUrl = `https://www.youtube-nocookie.com/embed?listType=search&list=${ytQuery}&rel=0`;
-
   const appliedSwapsList = Object.entries(appliedAlternatives);
+
+  const guideSubstitutes = useMemo(
+    () =>
+      recipe.ingredients.flatMap((ing) =>
+        (ing.alternatives || []).slice(0, 1).map((alt) => ({ ing, alt }))
+      ),
+    [recipe.ingredients]
+  );
 
   return (
     <div className="flex min-h-screen flex-col bg-[#FAF6F0] text-[#1F1612]">
@@ -851,46 +855,12 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                   </p>
                 </div>
               </div>
-            ) : playerMode === 'youtube' ? (
-              /* ===================== EMBEDDED REAL YOUTUBE REFERENCE ===================== */
-              <div className="relative z-10 h-full w-full bg-[#120C09]">
-                <iframe
-                  title={`${recipe.name} YouTube Reference`}
-                  src={ytEmbedUrl}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                  className="h-full w-full border-0"
-                />
-                <div className="absolute top-3 right-3 z-30 flex items-center gap-2">
-                  <a
-                    href={ytSearchUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#231914]/90 px-3 py-1.5 text-[12px] font-medium text-[#FAF6F0] backdrop-blur-md hover:bg-[#C65D3B]"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    <span>Open YouTube</span>
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPlayerMode('guided');
-                      setIsPlaying(true);
-                      lastDispatchedCueKeyRef.current = '';
-                      playCueNow(chapterIndex, safeCueIndex, cueQueue);
-                    }}
-                    className="rounded-lg bg-[#264222] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#1D331A]"
-                  >
-                    Back to Guided
-                  </button>
-                </div>
-              </div>
             ) : (
               /* ===================== ACTIVE 16:9 THEATER STAGE ===================== */
               <>
                 {/* LAYER 0: Background photo / warm studio backdrop */}
                 <div className="absolute inset-0 z-0" style={{ background: studioTheme.bg }}>
-                  {activeChapter.kind !== 'ingredients' && (
+                  {playerMode === 'guided' && activeChapter.kind !== 'ingredients' && (
                     <img
                       src={stagePhotoUrl}
                       alt={activeChapter.title}
@@ -903,7 +873,7 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
 
                 {/* LAYER 1: Decorative scrims & subtle grain (ALL pointer-events-none!) */}
                 <div className="pointer-events-none absolute inset-0 z-[1]">
-                  {activeChapter.kind === 'step' && (
+                  {playerMode === 'guided' && activeChapter.kind === 'step' && (
                     <div className="absolute inset-0 opacity-62" style={{ background: studioTheme.bg }} />
                   )}
                   <div className="bg-film-grain absolute inset-0" />
@@ -912,8 +882,233 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                   <div className="absolute inset-x-0 bottom-0 h-[36%] bg-gradient-to-t from-[#120A07]/94 via-[#120A07]/58 to-transparent" />
                 </div>
 
+                {/* LAYER 20: WRITTEN GUIDE VIEW (Scrollable strictly inside 16:9 frame!) */}
+                {playerMode === 'guide' && (
+                  <div
+                    className="guide-scroll absolute inset-x-0 top-[46px] bottom-[112px] z-20 overflow-y-auto px-5 pt-2 pb-6 sm:bottom-[118px] sm:px-8"
+                    style={{
+                      background:
+                        'linear-gradient(180deg, rgba(28,19,14,0.92) 0%, rgba(28,19,14,0.96) 100%)',
+                    }}
+                  >
+                    <div className="mx-auto max-w-[780px] space-y-6">
+                      {/* Compact Header Row */}
+                      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-white/10 pb-3.5">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-baseline gap-2.5">
+                            <h2 className="font-editorial text-[22px] leading-tight font-semibold tracking-[-0.02em] text-[#FAF6F0] sm:text-[26px]">
+                              {recipe.name}
+                            </h2>
+                            <span className="font-hindi text-[17px] leading-[1.5] font-medium text-[#E7DCD0]">
+                              {recipe.hindiName}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-[12px] font-medium text-[#C8B9AB] tabular-nums">
+                            {getPrepMinutes(recipe)} min · {servings} servings · {selectedVessel.name}
+                          </p>
+                        </div>
+
+                        {/* Minimal Inline Reading Toggle: Both | Hinglish | हिन्दी */}
+                        <div className="inline-flex shrink-0 items-center rounded-full border border-white/12 bg-[#1A120E]/72 p-0.5 backdrop-blur-md">
+                          {([
+                            { id: 'both', label: 'Both' },
+                            { id: 'hinglish', label: 'Hinglish' },
+                            { id: 'hi', label: 'हिन्दी' },
+                          ] as const).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setGuideLang(opt.id)}
+                              className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-medium transition-colors ${
+                                opt.id === 'hi' ? 'font-hindi' : ''
+                              } ${
+                                guideLang === opt.id
+                                  ? 'bg-[#C65D3B] text-white'
+                                  : 'text-[#EAE0D5] hover:text-white'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Section 1 — Ingredients (Saaman / सामग्री) */}
+                      <section>
+                        <h3 className="text-[11px] font-semibold tracking-[0.12em] text-[#E8AD52] uppercase">
+                          Saaman <span className="font-hindi ml-1 font-medium tracking-normal text-[#E7DCD0]/80">/ सामग्री</span>
+                        </h3>
+                        <ul className="mt-2 divide-y divide-white/10">
+                          {recipe.ingredients.map((ing) => {
+                            const applied = appliedAlternatives[ing.id];
+                            const calc = applied
+                              ? formatPairedMeasure({ ...applied, name: applied.title }, selectedVessel, scaleFactor)
+                              : formatPairedMeasure(ing, selectedVessel, scaleFactor);
+                            const engName = applied ? applied.title : ing.name;
+                            const hiName = applied ? applied.hindiTitle || applied.title : ing.hindiName || ing.name;
+
+                            return (
+                              <li key={ing.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
+                                <div className="min-w-0">
+                                  {(guideLang === 'both' || guideLang === 'hinglish') && (
+                                    <span className="text-[14px] font-medium text-[#FAF6F0]">
+                                      {engName}
+                                    </span>
+                                  )}
+                                  {guideLang === 'both' && (
+                                    <span className="mx-1.5 text-white/25">·</span>
+                                  )}
+                                  {(guideLang === 'both' || guideLang === 'hi') && (
+                                    <span className="font-hindi text-[15px] leading-[1.6] text-[#E7DCD0]">
+                                      {hiName}
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="shrink-0 text-[13px] font-medium text-[#E8AD52] tabular-nums">
+                                  {calc.metric}{' '}
+                                  <span className="text-[#C8B9AB]">·</span>{' '}
+                                  <span className="text-[#FAF6F0]/90">{calc.household}</span>
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </section>
+
+                      {/* Section 2 — Step-by-Step Instructions (Tarika / बनाने की विधि) */}
+                      <section>
+                        <h3 className="text-[11px] font-semibold tracking-[0.12em] text-[#E8AD52] uppercase">
+                          Tarika <span className="font-hindi ml-1 font-medium tracking-normal text-[#E7DCD0]/80">/ बनाने की विधि</span>
+                        </h3>
+                        <ol className="mt-2 divide-y divide-white/10">
+                          {recipe.steps.map((st, idx) => {
+                            const coaching = deriveStepCoaching(st, recipe);
+                            const minMatch = st.voice?.hinglish?.match(/(\d+(?:\s*[-–]\s*\d+)?)\s*min/i);
+                            const stepDuration = minMatch
+                              ? `${minMatch[1].replace(/\s+/g, '')} min`
+                              : `${Math.max(1, Math.round(getPrepMinutes(recipe) / Math.max(1, recipe.steps.length)))} min`;
+                            const heatShort = coaching.heatLabel.replace(/\s*Flame$/i, '');
+
+                            return (
+                              <li key={st.id} className="py-4 first:pt-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex min-w-0 items-baseline gap-2.5">
+                                    <span className="text-[13px] font-semibold text-[#C65D3B] tabular-nums">
+                                      {String(idx + 1).padStart(2, '0')}
+                                    </span>
+                                    <h4 className="text-[14.5px] font-semibold text-[#FAF6F0]">
+                                      {guideLang === 'hi' ? st.hindiTitle || st.title : st.title}
+                                      {guideLang === 'both' && st.hindiTitle && (
+                                        <span className="font-hindi ml-2 text-[14.5px] font-medium text-[#E7DCD0]/80">
+                                          {st.hindiTitle}
+                                        </span>
+                                      )}
+                                    </h4>
+                                  </div>
+                                  <span className="shrink-0 rounded-full border border-white/12 bg-white/6 px-2.5 py-0.5 text-[11px] font-medium text-[#E8AD52] tabular-nums">
+                                    {heatShort} · {stepDuration}
+                                  </span>
+                                </div>
+
+                                {(guideLang === 'both' || guideLang === 'hinglish') && (
+                                  <p className="mt-2 text-[14.5px] leading-[1.6] font-normal text-[#FAF6F0]">
+                                    {st.voice?.hinglish || st.voice?.englishMeaning}
+                                  </p>
+                                )}
+
+                                {(guideLang === 'both' || guideLang === 'hi') && (
+                                  <p className="font-hindi mt-2 border-l-2 border-[#C65D3B] pl-3 text-[15.5px] leading-[1.75] font-normal text-[#E7DCD0]">
+                                    {st.voice?.devanagari}
+                                  </p>
+                                )}
+
+                                {/* Visual Cue / Pehchaan */}
+                                {(st.visualCue?.label || st.visualCue?.hindiLabel) && (
+                                  <div className="mt-2.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[12.5px]">
+                                    <span className="font-semibold text-[#E8AD52]">
+                                      Pehchaan{guideLang !== 'hinglish' && <span className="font-hindi ml-1 font-medium">/ कब रुकना है</span>}:
+                                    </span>
+                                    {(guideLang === 'both' || guideLang === 'hinglish') && (
+                                      <span className="text-[#FAF6F0]/88">{st.visualCue.label}</span>
+                                    )}
+                                    {guideLang === 'both' && st.visualCue.hindiLabel && (
+                                      <span className="text-white/25">·</span>
+                                    )}
+                                    {(guideLang === 'both' || guideLang === 'hi') && st.visualCue.hindiLabel && (
+                                      <span className="font-hindi text-[13.5px] leading-[1.7] text-[#E7DCD0]">
+                                        {st.visualCue.hindiLabel}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPlayerMode('guided');
+                                    jumpToChapter(idx + 2, true);
+                                  }}
+                                  className="mt-2 inline-flex items-center gap-1 text-[12px] font-medium text-[#E8AD52] transition-opacity hover:underline"
+                                >
+                                  <span>Play this step →</span>
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ol>
+                      </section>
+
+                      {/* Section 3 — Substitutes (Alternatives / विकल्प) */}
+                      {guideSubstitutes.length > 0 && (
+                        <section className="border-t border-white/10 pt-5">
+                          <h3 className="text-[11px] font-semibold tracking-[0.12em] text-[#E8AD52] uppercase">
+                            Alternatives <span className="font-hindi ml-1 font-medium tracking-normal text-[#E7DCD0]/80">/ विकल्प</span>
+                          </h3>
+                          <ul className="mt-2 divide-y divide-white/10">
+                            {guideSubstitutes.map(({ ing, alt }) => {
+                              const altCalc = formatPairedMeasure(
+                                { ...alt, name: alt.title },
+                                selectedVessel,
+                                scaleFactor
+                              );
+                              return (
+                                <li key={`${ing.id}-${alt.id}`} className="py-2.5">
+                                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                    <p className="text-[13.5px] font-medium text-[#FAF6F0]">
+                                      <span className="text-[#C8B9AB]">No {ing.name.split('(')[0].trim()}?</span>{' '}
+                                      → {alt.title}
+                                      {alt.hindiTitle && (
+                                        <span className="font-hindi ml-1.5 text-[14px] text-[#E7DCD0]/85">
+                                          ({alt.hindiTitle})
+                                        </span>
+                                      )}
+                                    </p>
+                                    <span className="shrink-0 text-[12px] font-medium text-[#E8AD52] tabular-nums">
+                                      {altCalc.metric} · {altCalc.household}
+                                    </span>
+                                  </div>
+                                  {(guideLang === 'both' || guideLang === 'hinglish') && (
+                                    <p className="mt-1 text-[13px] leading-[1.55] text-[#FAF6F0]/86">
+                                      {alt.voiceHinglish || alt.stepAdaptation}
+                                    </p>
+                                  )}
+                                  {(guideLang === 'both' || guideLang === 'hi') && (
+                                    <p className="font-hindi mt-1 border-l-2 border-[#C65D3B]/70 pl-2.5 text-[14px] leading-[1.7] text-[#E7DCD0]">
+                                      {alt.hindiAdaptation || alt.voiceDevanagari}
+                                    </p>
+                                  )}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </section>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {/* LAYER 10: Center host stage (pointer-events-none!) */}
-                {(activeChapter.kind === 'ingredients' || activeChapter.kind === 'step') && (
+                {playerMode === 'guided' && (activeChapter.kind === 'ingredients' || activeChapter.kind === 'step') && (
                   <div className="pointer-events-none absolute top-[54px] right-[29%] bottom-[92px] left-[29%] z-10 hidden sm:flex">
                     <HostStage
                       scenePhase={activeChapter.kind === 'ingredients' ? 'scene1_intro' : 'scene2_cooking'}
@@ -934,7 +1129,7 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                 )}
 
                 {/* LAYER 20: INTRO */}
-                {activeChapter.kind === 'intro' && (
+                {playerMode === 'guided' && activeChapter.kind === 'intro' && (
                   <div className="absolute inset-0 z-20 flex flex-col items-center justify-center px-6 pb-20 text-center">
                     <h2 className="font-editorial text-[32px] leading-[1.1] font-semibold tracking-[-0.025em] text-[#FAF6F0] drop-shadow-[0_4px_18px_rgba(0,0,0,0.58)] sm:text-[54px]">
                       {recipe.name}
@@ -949,7 +1144,7 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                 )}
 
                 {/* LAYER 20: SCENE 1 — UNBOXED FLOATING INGREDIENTS & ALTERNATIVE */}
-                {activeChapter.kind === 'ingredients' && (
+                {playerMode === 'guided' && activeChapter.kind === 'ingredients' && (
                   <>
                     <div className="absolute top-[56px] bottom-[102px] left-[2.5%] z-20 hidden w-[26.5%] flex-col min-h-0 sm:flex">
                       <p className="mb-2 shrink-0 text-[10.5px] font-semibold tracking-[0.12em] text-[#E3A02E] uppercase">
@@ -1062,7 +1257,7 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                 )}
 
                 {/* LAYER 20: SCENE 2 — UNBOXED STEP INGREDIENTS & VISUAL CHECKPOINT */}
-                {activeChapter.kind === 'step' && activeChapter.step && activeCoaching && (
+                {playerMode === 'guided' && activeChapter.kind === 'step' && activeChapter.step && activeCoaching && (
                   <>
                     <div className="absolute top-[56px] bottom-[102px] left-[2.5%] z-20 hidden w-[26.5%] flex-col min-h-0 sm:flex">
                       <p className="mb-2 shrink-0 text-[10.5px] font-semibold tracking-[0.12em] text-[#E3A02E] uppercase">
@@ -1176,7 +1371,7 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                 )}
 
                 {/* LAYER 20: SERVE COMPLETION */}
-                {activeChapter.kind === 'serve' && (
+                {playerMode === 'guided' && activeChapter.kind === 'serve' && (
                   <div className="absolute inset-0 z-20 flex flex-col items-center justify-center px-6 pb-20 text-center">
                     <h2 className="font-editorial text-[32px] leading-[1.1] font-semibold tracking-[-0.025em] text-[#FFF8EE] drop-shadow-[0_4px_18px_rgba(0,0,0,0.62)] sm:text-[48px]">
                       Garma-garam taiyaar!
@@ -1217,27 +1412,28 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                   <div className="flex items-center gap-1.5">
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-[#1A120E]/72 px-2.5 py-1 text-[11px] font-medium text-[#FAF6F0] backdrop-blur-md tabular-nums">
                       <span className="h-1.5 w-1.5 rounded-full bg-[#C65D3B]" />
-                      {activeChapter.kind === 'intro' && 'Intro'}
-                      {activeChapter.kind === 'ingredients' && 'Ingredients & Swaps'}
-                      {activeChapter.kind === 'step' && activeChapter.step &&
+                      {playerMode === 'guide' && 'Written Guide'}
+                      {playerMode === 'guided' && activeChapter.kind === 'intro' && 'Intro'}
+                      {playerMode === 'guided' && activeChapter.kind === 'ingredients' && 'Ingredients & Swaps'}
+                      {playerMode === 'guided' && activeChapter.kind === 'step' && activeChapter.step &&
                         `Step ${activeChapter.step.stepNumber} / ${recipe.steps.length}`}
-                      {activeChapter.kind === 'serve' && 'Done'}
+                      {playerMode === 'guided' && activeChapter.kind === 'serve' && 'Done'}
                     </span>
 
-                    {activeChapter.kind === 'step' && activeCoaching && (
+                    {playerMode === 'guided' && activeChapter.kind === 'step' && activeCoaching && (
                       <span className="hidden items-center gap-1 rounded-full border border-white/12 bg-[#1A120E]/72 px-2.5 py-1 text-[11px] font-medium text-[#F4ECE2] backdrop-blur-md sm:inline-flex">
                         <Flame className="h-3 w-3 text-[#E3A02E]" />
                         <span>{activeCoaching.heatLabel}</span>
                       </span>
                     )}
 
-                    {(activeChapter.kind === 'ingredients' || activeChapter.kind === 'step') && (
+                    {playerMode === 'guided' && (activeChapter.kind === 'ingredients' || activeChapter.kind === 'step') && (
                       <span className="hidden items-center gap-1 rounded-full border border-white/12 bg-[#1A120E]/72 px-2.5 py-1 text-[11px] font-medium text-[#E8F6E3] backdrop-blur-md tabular-nums md:inline-flex">
                         {addedCount}/{recipe.ingredients.length} checked
                       </span>
                     )}
 
-                    {activeChapter.kind === 'step' && (
+                    {playerMode === 'guided' && activeChapter.kind === 'step' && (
                       <button
                         type="button"
                         onClick={() => setStepTimerRunning((r) => !r)}
@@ -1263,12 +1459,16 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                     )}
                   </div>
 
-                  {/* Minimal Guided / YouTube Toggle */}
+                  {/* Minimal Guided / Guide Toggle (Exact same pill position, size, radius & terracotta fill!) */}
                   <div className="inline-flex items-center rounded-full border border-white/12 bg-[#1A120E]/72 p-0.5 backdrop-blur-md">
                     <button
                       type="button"
                       onClick={() => setPlayerMode('guided')}
-                      className="rounded-full bg-[#C65D3B] px-2.5 py-0.5 text-[10.5px] font-medium text-white"
+                      className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-medium transition-colors ${
+                        playerMode === 'guided'
+                          ? 'bg-[#C65D3B] text-white'
+                          : 'text-[#EAE0D5] hover:text-white'
+                      }`}
                     >
                       Guided
                     </button>
@@ -1277,12 +1477,16 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                       onClick={() => {
                         onPauseAudio();
                         setIsPlaying(false);
-                        setPlayerMode('youtube');
+                        setPlayerMode('guide');
                       }}
-                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-medium text-[#EAE0D5] hover:text-white"
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-medium transition-colors ${
+                        playerMode === 'guide'
+                          ? 'bg-[#C65D3B] text-white'
+                          : 'text-[#EAE0D5] hover:text-white'
+                      }`}
                     >
-                      <Youtube className="h-3 w-3 text-[#FF6B4A]" />
-                      <span className="hidden sm:inline">YouTube</span>
+                      <BookOpen className="h-3 w-3" />
+                      <span className="hidden sm:inline">Guide</span>
                     </button>
                   </div>
                 </div>
@@ -1298,7 +1502,7 @@ export const CookingPlayer: React.FC<CookingPlayerProps> = ({
                 )}
 
                 {/* Subtle Action Cue Pill on active step */}
-                {activeChapter.kind === 'step' && activeActionCue && (
+                {playerMode === 'guided' && activeChapter.kind === 'step' && activeActionCue && (
                   <div className="pointer-events-none absolute inset-x-0 bottom-[102px] z-20 hidden justify-center sm:flex">
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-[#1A120E]/74 px-3 py-0.5 text-[10.5px] font-medium text-[#F5DFC6] backdrop-blur-md tabular-nums">
                       <Utensils className="h-3 w-3 text-[#E3A02E]" />

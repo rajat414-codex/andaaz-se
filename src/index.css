@@ -114,6 +114,25 @@
   background: #bfa996;
 }
 
+/* Subtle slim dark scrollbar strictly for written Guide view inside 16:9 player */
+.guide-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(250, 246, 240, 0.22) transparent;
+}
+.guide-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+.guide-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.guide-scroll::-webkit-scrollbar-thumb {
+  background: rgba(250, 246, 240, 0.2);
+  border-radius: 999px;
+}
+.guide-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(250, 246, 240, 0.34);
+}
+
 /* Smooth cinematic Ken Burns pan/zoom & subtle culinary steam shimmer */
 @keyframes andaazKenBurns {
   0% {
